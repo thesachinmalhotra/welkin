@@ -643,7 +643,7 @@ minioValues: {
 //     escalation to read Welkin secrets)
 //   - verify image signatures (cosign) — Audit first, then Enforce
 kyvernoValues: {
-	repository: url: "oci://registry-1.docker.io/kyverno/charts"
+	repository: url: "https://kyverno.github.io/kyverno/"
 	chart: {
 		name:    "kyverno"
 		version: product.charts.kyvernoVersion
@@ -667,7 +667,7 @@ kyvernoValues: {
 // (the canonical event bus). Portable: runs on any K8s; a cloud-locked
 // deployment can swap in managed Kafka via the same KafkaTopic/KafkaUser CRs.
 strimziValues: {
-	repository: url: "oci://registry-1.docker.io/strimzi/charts"
+	repository: url: "oci://quay.io/strimzi-helm/strimzi-kafka-operator"
 	chart: {
 		name:    "strimzi-kafka-operator"
 		version: product.charts.strimziVersion
