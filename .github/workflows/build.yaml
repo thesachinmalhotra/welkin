@@ -114,10 +114,14 @@ jobs:
           cp /tmp/welkin-secrets.yaml /tmp/artifact/foundation/welkin-secrets.yaml
           cp platform/infra/namespaces.yaml /tmp/artifact/foundation/namespaces.yaml
           rm -f /tmp/artifact/foundation/welkin.yaml /tmp/artifact/apps/welkin.yaml
+          # Cilium is bootstrap-only: T5 installs it before Flux so cluster networking exists
+          # before Flux reconciliation. It is copied from platform/infra, not rendered by Timoni.
+          # Keep this split aligned with the bundle: Timoni owns the seven Welkin releases;
+          # Cilium must not acquire a second deployment authority through the product bundle.
           awk '
           /^# Instance: / {
             instance=$3
-            if (instance ~ /^(cilium|kyverno|strimzi|postgres|minio)$/) out="/tmp/artifact/foundation/welkin.yaml"
+            if (instance ~ /^(kyverno|strimzi|postgres|minio)$/) out="/tmp/artifact/foundation/welkin.yaml"
             else if (instance ~ /^(openmeter|collector|archive)$/) out="/tmp/artifact/apps/welkin.yaml"
             else { print "unexpected instance " instance > "/dev/stderr"; exit 1 }
             next

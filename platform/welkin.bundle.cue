@@ -26,11 +26,6 @@ product: {
 		kyvernoVersion: "3.4.0"
 	}
 
-	// Derived from the collector chart version — single source, no drift.
-	collectorImage: {
-		repository: "ghcr.io/openmeterio/benthos-collector"
-		tag:        "v\(charts.collectorVersion)"
-	}
 
 	// Archive plane semantics (product defaults, not environment knobs).
 	archive: {
@@ -139,27 +134,6 @@ openmeterValues: {
 		postgresql: {
 			enabled: false
 		}
-		// ponytail: scale off-path workers to zero for kind/CI footprint; raise
-		// when running real workloads (balance/billing/notification are off the
-		// ingestion path — certification only needs api+kafka+clickhouse+pg)
-		balanceWorker: {
-			replicaCount: 0
-		}
-		billingWorker: {
-			replicaCount: 0
-		}
-		notificationService: {
-			replicaCount: 0
-		}
-
-		// ponytail: single-node Kafka for CI — cuts ~400MB RAM vs default 3 replicas.
-		// NOTE: this is OpenMeter's INTERNAL Kafka (economic plane only). It is
-		// separate from Welkin's welkin_canonical bus (Strimzi, welkin-system).
-		kafka: {
-			controller: {
-				replicaCount: 1
-			}
-		}
 		config: {
 			// Use URL only — params left empty so IsEmpty() is true and AsURL()
 			// returns the URL directly. This avoids the uint16 Port decode that
@@ -176,9 +150,6 @@ openmeterValues: {
 // Welkin-owned development Postgres (Economic Plane dependency).
 // Confined to economicNamespace (OpenMeter's trust domain) — Welkin control
 // plane (collector/archive) has no credentials to it.
-// The pinned chart version (16.1.2) matches the Chart.lock at
-// openmeter v1.0.0-beta.232 and uses bitnamilegacy image repos
-// per upstream image-move (openmeterio/openmeter#4172).
 postgresValues: {
 	repository: url: "oci://registry-1.docker.io/bitnamicharts"
 	chart: {
@@ -199,8 +170,6 @@ postgresValues: {
 			postgresPassword: runtime.postgres.postgresPassword
 		}
 		image: repository: "bitnamilegacy/postgresql"
-		volumePermissions: image: repository: "bitnamilegacy/os-shell"
-		metrics: enabled: false
 	}
 }
 
@@ -223,7 +192,6 @@ collectorValues: {
 		// Secrets (OpenMeter API key) arrive via the SOPS-encrypted Secret.
 		envFrom: [{secretRef: {name: "welkin-openmeter-token"}}]
 
-		image: product.collectorImage
 
 		// Expose the event input (container port "http" = 8080) as a Service.
 		service: {
@@ -231,8 +199,6 @@ collectorValues: {
 			port:    8080
 		}
 
-		// Persistent volume for the sqlite buffer (/data).
-		storage: enabled: false
 
 		// ponytail: chart's rbac.yaml has duplicate `subjects:` key (line 23-24)
 		// in the ClusterRoleBinding — Flux's Kustomize post-renderer rejects it
@@ -489,11 +455,8 @@ archiveValues: {
 		// S3 creds arrive via the SOPS-encrypted Secret.
 		envFrom: [{secretRef: {name: "welkin-archive-s3"}}]
 
-		image: product.collectorImage
 
-		service: {enabled: false}
 
-		storage: enabled: false
 
 		// Archive runs read-only on its topic; no cluster RBAC needed.
 		rbac: create: false
@@ -613,16 +576,11 @@ minioValues: {
 		timeout:         15
 	}
   helmValues: {
-    fullnameOverride: "minio"
     image: {
-      registry:   "docker.io"
       repository: "bitnamilegacy/minio"
-      tag:        "2025.7.23-debian-12-r3"
     }
     clientImage: {
-      registry:   "docker.io"
       repository: "bitnamilegacy/minio-client"
-      tag:        "2025.7.21-debian-12-r2"
     }
     // MinIO root creds come from the SOPS-encrypted `welkin-minio` Secret
     // (generated at build time), not inline.
@@ -630,7 +588,6 @@ minioValues: {
       existingSecret: "welkin-minio"
     }
     defaultBuckets: runtime.archive.bucket
-    mode:           "standalone"
   }
 }
 
@@ -653,14 +610,6 @@ kyvernoValues: {
 		createNamespace: true
 		timeout:         15
 	}
-	helmValues: {
-		// ponytail: one replica is enough for admission webhooks at this scale;
-		// raise for HA admission throughput.
-		reportsController: {enabled: true}
-		backgroundController: {enabled: true}
-		cleanupController: {enabled: true}
-		admissionController: {replicas: 1, timeoutSeconds: 5}
-	}
 }
 
 // Strimzi — Apache Kafka on Kubernetes, Welkin-owned. Hosts welkin_canonical
@@ -676,10 +625,6 @@ strimziValues: {
 		targetNamespace: runtime.welkinNamespace
 		createNamespace: true
 		timeout:         15
-	}
-	helmValues: {
-		// ponytail: default watch namespaces = same as release ns (welkin-system).
-		// The operator reconciles Kafka/KafkaTopic/KafkaUser in welkin-system.
 	}
 }
 

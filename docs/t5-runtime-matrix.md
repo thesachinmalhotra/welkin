@@ -1,15 +1,35 @@
-# T5 Runtime Compatibility Matrix
+# T5 Certification Environment
 
-T5 uses an intentionally frozen runtime matrix so certification does not drift
-because a tool installer or controller release changes underneath the test.
+T5 uses an intentionally frozen runtime environment so certification is reproducible.
+This document records the exact versions selected for this certification run; it is not
+a Welkin-maintained compatibility contract.
 
-| Component | T5 version | Compatibility basis |
+| Component | T5 version | Selection evidence |
 | --- | --- | --- |
 | Kubernetes / Kind node image | 1.32.8 | Kind node image is pinned by digest in the workflow. |
-| Cilium | 1.17.16 | Cilium 1.17 documents Kubernetes 1.29, 1.30, 1.31, and 1.32 as e2e-tested/guaranteed compatible. |
-| Flux CLI + controllers | 2.7.5 | Flux 2.7 documents Kubernetes 1.32 as supported from 1.32.0. CLI and controller manifests are installed at the same pinned version. |
-| Strimzi | 0.45.0 | Strimzi 0.45 supports Kubernetes 1.25+ and Kafka 3.9.0. |
+| Cilium | 1.17.16 | Cilium 1.17.16 is the CNI selected for the T5 Kind environment. |
+| Flux CLI + controllers | 2.7.5 | The workflow installs the 2.7.5 CLI and the 2.7.5 controller manifests together. |
+| Strimzi | 0.45.0 | Strimzi 0.45.0 is the selected operator release for T5. |
 | Apache Kafka | 3.9.0 | Kafka version selected by the Strimzi 0.45 Kafka CR. |
+
+## Upstream-native ownership boundary
+
+Welkin deliberately composes upstream systems instead of maintaining parallel package,
+compatibility, or deployment metadata. Timoni renders the seven Welkin Helm releases;
+Flux source-controller resolves their declared sources; helm-controller reconciles the
+resulting HelmReleases; and Helm owns chart metadata and dependency semantics. T5
+certification observes that native path rather than independently resolving a second copy
+of each artifact.
+
+Cilium is the deliberate bootstrap boundary: T5 installs it before Flux so cluster
+networking exists before Flux controllers start. It is therefore not a Timoni instance
+and must not be added to the seven-release Welkin bundle. The build workflow copies its
+native infrastructure manifests separately for the same reason.
+
+For Helm values, check the pinned upstream chart default first. Delete an override when
+the default already supplies the required behavior. Keep an override only when it is a
+Welkin product/composition requirement or a currently verified upstream workaround. Do
+not encode upstream compatibility or dependency facts in Welkin configuration.
 
 ## T5-06 / T5-07 — deterministic Flux installation
 
@@ -21,13 +41,11 @@ manifests for the same 2.7.5 release.
 This keeps the CLI, generated controller manifests, and certification runtime
 on one explicit Flux release.
 
-## T5-08 — Kubernetes / Flux / Cilium lock
+## T5-08 — Kubernetes, Flux, and Cilium selection
 
-Kubernetes 1.32.8 is retained because Cilium 1.17 explicitly lists Kubernetes
-1.32 among its e2e-tested compatible versions. Flux 2.7.5 is selected because
-the Flux 2.7 documentation explicitly supports Kubernetes 1.32, whereas the
-Flux 2.8/2.9 documentation starts its supported matrix at Kubernetes 1.33.
-This avoids solving one compatibility problem by introducing another.
+Kubernetes 1.32.8, Cilium 1.17.16, and Flux 2.7.5 are the fixed components of the T5
+certification environment. Their upstream documentation and release artifacts are
+recorded here as selection evidence, not as a Welkin compatibility contract.
 
 ## T5-09 / T5-10 — Strimzi ZooKeeper boundary
 

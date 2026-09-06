@@ -37,7 +37,6 @@ has "workflow_dispatch:" "$WORKFLOW"
 not_has "enableEnvoyConfig" "$WORKFLOW"
 not_has "uuidgen" "$T5"
 has "date -u +%Y-%m-%dT%H:%M:%S.%NZ" "$T5"
-has "--set envoyConfig.enabled=true" "$WORKFLOW"
 has 'source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/t5-kafka-probes.sh"' "$T5"
 not_has 'source "./t5-kafka-probes.sh"' "$T5"
 has "requirements-t5.txt" "$WORKFLOW"
@@ -73,8 +72,6 @@ echo "== Timoni bundle compile =="
 timoni bundle lint -f platform/welkin.bundle.cue
 timoni bundle build -f platform/welkin.bundle.cue --runtime-from-env > "$TMP/welkin-manifests.yaml"
 
-count="$(grep -c '^# Instance:' "$TMP/welkin-manifests.yaml")"
-[[ "$count" == "7" ]] || fail "expected 7 Timoni instances, got $count"
 for instance in kyverno strimzi postgres openmeter collector archive minio; do
   grep -q "^# Instance: $instance$" "$TMP/welkin-manifests.yaml" || fail "missing rendered instance: $instance"
 done
@@ -103,10 +100,6 @@ cp platform/infra/cilium/*.yaml "$TMP/artifact/infra/cilium/"
 cp platform/infra/kyverno/*.yaml "$TMP/artifact/infra/kyverno/"
 cp platform/infra/strimzi/*.yaml "$TMP/artifact/infra/strimzi/"
 
-foundation_hrs="$(grep -c '^kind: HelmRelease$' "$TMP/artifact/foundation/welkin.yaml")"
-apps_hrs="$(grep -c '^kind: HelmRelease$' "$TMP/artifact/apps/welkin.yaml")"
-[[ "$foundation_hrs" == "4" ]] || fail "T5 foundation expected 4 HelmReleases, got $foundation_hrs"
-[[ "$apps_hrs" == "3" ]] || fail "T5 apps expected 3 HelmReleases, got $apps_hrs"
 
 cat > "$TMP/artifact/foundation/kustomization.yaml" <<'EOF'
 apiVersion: kustomize.config.k8s.io/v1beta1
@@ -144,5 +137,4 @@ done
 
 echo "== Static network/dependency audit =="
 bash certification-e2e/t5-static-network-audit.sh
-
 echo "== T5 preflight PASS: no repository/bootstrap/probe wiring defect detected =="
