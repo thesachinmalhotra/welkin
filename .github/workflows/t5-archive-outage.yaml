@@ -101,6 +101,67 @@ jobs:
           ARCHIVE_SECRET_ACCESS_KEY: minio123
         run: |
           timoni bundle build -f platform/welkin.bundle.cue --runtime-from-env > /tmp/welkin-manifests.yaml
+
+      - name: Pin OCI Helm sources by immutable digest
+        run: |
+          python3 - <<'PY'
+          import json
+          import re
+          import subprocess
+          from pathlib import Path
+
+          path = Path('/tmp/welkin-manifests.yaml')
+          text = path.read_text()
+          docs = re.split(r'(?m)^---\s*$', text)
+          digest_count = 0
+
+          for i, doc in enumerate(docs):
+              if not re.search(r'(?m)^kind:\s*OCIRepository\s*$', doc):
+                  continue
+
+              url_match = re.search(r'(?m)^\s+url:\s+(oci://\S+)\s*$', doc)
+              semver_match = re.search(r'(?m)^(\s+)semver:\s*["\']([^"\']+)["\']\s*$', doc)
+              digest_match = re.search(r'(?m)^\s+digest:\s*["\'](sha256:[0-9a-f]{64})["\']\s*$', doc)
+
+              if digest_match and semver_match:
+                  raise SystemExit(f'OCIRepository document {i} contains both digest and semver refs')
+              if digest_match:
+                  continue
+              if not url_match or not semver_match:
+                  raise SystemExit(f'OCIRepository document {i} is not explicitly versioned by semver or digest')
+
+              url = url_match.group(1)
+              version = semver_match.group(2)
+              if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?', version):
+                  raise SystemExit(f'OCIRepository {url} has non-exact semver {version!r}; immutable T5 artifacts require an exact version')
+
+              result = subprocess.run(
+                  ['timoni', 'artifact', 'digest', f'{url}:{version}', '--output', 'json'],
+                  check=True, capture_output=True, text=True
+              )
+              digest = json.loads(result.stdout)['digest']
+              if not re.fullmatch(r'sha256:[0-9a-f]{64}', digest):
+                  raise SystemExit(f'OCIRepository {url}:{version} resolved to invalid digest {digest!r}')
+
+              replacement = f'{semver_match.group(1)}digest: "{digest}"'
+              docs[i] = doc[:semver_match.start()] + replacement + doc[semver_match.end():]
+              digest_count += 1
+
+          path.write_text('---\n'.join(docs))
+          if digest_count == 0:
+              raise SystemExit('No OCIRepository semver refs were pinned')
+
+          rendered = path.read_text()
+          for i, doc in enumerate(re.split(r'(?m)^---\s*$', rendered)):
+              if re.search(r'(?m)^kind:\s*OCIRepository\s*$', doc):
+                  if re.search(r'(?m)^\s+semver:', doc) or re.search(r'(?m)^\s+tag:', doc):
+                      raise SystemExit(f'OCIRepository document {i} still contains a mutable ref')
+                  if not re.search(r'(?m)^\s+digest:\s*["\']sha256:[0-9a-f]{64}["\']\s*$', doc):
+                      raise SystemExit(f'OCIRepository document {i} has no immutable digest ref')
+
+          print(f'Pinned {digest_count} OCI Helm source(s) by digest; no OCIRepository semver/tag refs remain.')
+          PY
+
           mkdir -p /tmp/welkin-artifact/foundation /tmp/welkin-artifact/infra/cilium /tmp/welkin-artifact/infra/kyverno /tmp/welkin-artifact/infra/strimzi /tmp/welkin-artifact/apps
           cp /tmp/welkin-manifests.yaml /tmp/welkin-artifact/welkin-manifests.yaml
           cp platform/infra/namespaces.yaml /tmp/welkin-artifact/foundation/namespaces.yaml
