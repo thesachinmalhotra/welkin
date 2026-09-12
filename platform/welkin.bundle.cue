@@ -719,8 +719,6 @@ bundle: {
 		infra: {
 			module: url: "file://./infra"
 			namespace: runtime.welkinNamespace
-			values: mode: "foundation"
 		}
-
 	}
 }

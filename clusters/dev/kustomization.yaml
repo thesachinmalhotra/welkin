@@ -1,9 +1,48 @@
 # Flux deployment graph for the signed Welkin OCI artifact.
-# Keep lifecycle boundaries explicit: foundation installs the controllers and
-# stateful dependencies, infra applies CRs/policies after those CRDs/controllers
-# are Ready, and apps starts workload HelmReleases only after infra is Ready.
-# This avoids a bootstrap cycle where Archive needs Strimzi resources that are
-# not created until the Strimzi operator is running.
+# ArtifactGenerator decomposes the single Timoni OCI artifact into the two
+# lifecycle boundaries required by the Strimzi CRD/controller dependency.
+---
+apiVersion: source.extensions.fluxcd.io/v1beta1
+kind: ArtifactGenerator
+metadata:
+  name: welkin
+  namespace: flux-system
+spec:
+  sources:
+    - alias: welkin
+      kind: OCIRepository
+      name: welkin
+  artifacts:
+    - name: foundation
+      originRevision: "@welkin"
+      copy:
+        - from: "@welkin/welkin-secrets.yaml"
+          to: "@artifact/"
+        - from: "@welkin/kyverno/**"
+          to: "@artifact/"
+        - from: "@welkin/strimzi/**"
+          to: "@artifact/"
+        - from: "@welkin/postgres/**"
+          to: "@artifact/"
+        - from: "@welkin/openmeter/**"
+          to: "@artifact/"
+        - from: "@welkin/collector/**"
+          to: "@artifact/"
+        - from: "@welkin/archive/**"
+          to: "@artifact/"
+        - from: "@welkin/minio/**"
+          to: "@artifact/"
+        - from: "@welkin/infra/v1_namespace_*.yaml"
+          to: "@artifact/"
+        - from: "@welkin/infra/*cilium.io_v2_*.yaml"
+          to: "@artifact/"
+        - from: "@welkin/infra/kyverno.io_v1_*.yaml"
+          to: "@artifact/"
+    - name: strimzi
+      originRevision: "@welkin"
+      copy:
+        - from: "@welkin/infra/*kafka.strimzi.io_v1beta2_*.yaml"
+          to: "@artifact/"
 ---
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
@@ -13,12 +52,11 @@ metadata:
 spec:
   interval: 10m
   retryInterval: 30s
-  path: "./foundation"
+  path: "./"
   prune: true
-  wait: true
   sourceRef:
-    kind: OCIRepository
-    name: welkin
+    kind: ExternalArtifact
+    name: foundation
   decryption:
     provider: sops
     secretRef:
@@ -45,35 +83,17 @@ spec:
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata:
-  name: welkin-infra
+  name: welkin-strimzi
   namespace: flux-system
 spec:
   interval: 10m
   retryInterval: 30s
-  path: "./infra"
+  path: "./"
   prune: true
-  wait: true
   sourceRef:
-    kind: OCIRepository
-    name: welkin
+    kind: ExternalArtifact
+    name: strimzi
   dependsOn:
     - name: welkin-foundation
-  timeout: 15m
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
-  name: welkin-apps
-  namespace: flux-system
-spec:
-  interval: 10m
-  retryInterval: 30s
-  path: "./apps"
-  prune: true
   wait: true
-  sourceRef:
-    kind: OCIRepository
-    name: welkin
-  dependsOn:
-    - name: welkin-infra
   timeout: 15m

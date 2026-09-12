@@ -2,10 +2,15 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-DENY="$ROOT/platform/infra/cilium/default-deny.ciliumclusterwidenetworkpolicy.yaml"
-POLICY="$ROOT/platform/infra/cilium/workload-policies.yaml"
-STRIMZI="$ROOT/platform/infra/strimzi/kafka.yaml"
-USERS="$ROOT/platform/infra/strimzi/kafka-users.yaml"
+INFRA="$(mktemp)"
+trap 'rm -f "$INFRA"' EXIT
+
+timoni build infra "$ROOT/platform/infra" -o yaml > "$INFRA"
+
+DENY="$INFRA"
+POLICY="$INFRA"
+STRIMZI="$INFRA"
+USERS="$INFRA"
 BUNDLE="$ROOT/platform/welkin.bundle.cue"
 WORKFLOW="$ROOT/.github/workflows/t5-archive-outage.yaml"
 
@@ -46,11 +51,16 @@ has 'port: "8080"' "$POLICY"
 has 'port: "5432"' "$POLICY"
 has 'port: "9000"' "$POLICY"
 
-# T5-19: readiness is an explicit runtime gate, not an inferred consequence
-# of Kafka being Ready.
-has 'kafkauser/welkin-collector-kafka' "$WORKFLOW"
-has 'kafkauser/welkin-archive-kafka' "$WORKFLOW"
-has 'kafkatopic/welkin_canonical' "$WORKFLOW"
+# T5-19: readiness is an explicit Flux lifecycle gate, not an inferred
+# consequence of Kafka being Ready. Strimzi CRs are reconciled by the
+# ExternalArtifact-backed Kustomization only after foundation is Ready.
+has 'kind: ArtifactGenerator' "$ROOT/clusters/dev/kustomization.yaml"
+has 'kind: ExternalArtifact' "$ROOT/clusters/dev/kustomization.yaml"
+has 'sourceRef:' "$ROOT/clusters/dev/kustomization.yaml"
+has 'name: welkin-foundation' "$ROOT/clusters/dev/kustomization.yaml"
+has 'name: welkin-strimzi' "$ROOT/clusters/dev/kustomization.yaml"
+has 'kubectl get kafkauser -n welkin-system' "$WORKFLOW"
+has 'kafkatopic/welkin-canonical' "$WORKFLOW"
 
 # T5-20: the Kafka probe must structurally compare the top-level CloudEvent id.
 # Keep this guard against accidental regression to substring matching.

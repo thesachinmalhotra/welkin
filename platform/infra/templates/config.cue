@@ -9,14 +9,10 @@ import "list"
 		name:      string
 		namespace: string
 	}
-	mode: *"foundation" | "strimzi"
 }
 
 #Instance: {
 	config: #Config
-	objects: {
-		foundation: list.Concat([namespaces, kyvernoPolicies, ciliumBase, ciliumDefaultDeny, ciliumWorkload])
-		strimzi:    list.Concat([kafka, kafkaUsers])
-	}[config.mode]
+	objects: list.Concat([namespaces, kafka, kafkaUsers, kyvernoPolicies, ciliumBase, ciliumDefaultDeny, ciliumWorkload])
 	tests: {}
 }

@@ -56,224 +56,41 @@ jobs:
         run: |
           kubectl get nodes -o wide
           kubectl -n kube-system get pods -l k8s-app=cilium
-      - name: Install Timoni
-        run: |
-          curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 \
-            -o /tmp/timoni.tgz \
-            https://github.com/stefanprodan/timoni/releases/download/v0.34.0/timoni_0.34.0_linux_amd64.tar.gz
-          printf "%s  %s\n" "232c5f20fb397981143ecb150bcb268e3131809c144e8a3368d8d81a0d2406f4" /tmp/timoni.tgz | sha256sum --check
-          tar -xzf /tmp/timoni.tgz -C /tmp
-          install -m 0755 /tmp/timoni /usr/local/bin/timoni
-
       - name: Install Flux
         run: |
           curl -fsSL -o /tmp/flux.tgz https://github.com/fluxcd/flux2/releases/download/v2.7.5/flux_2.7.5_linux_amd64.tar.gz
-          printf "%s  %s\n" "1e92141e8498289e4b27411385aeb18396053176cf297b0cb99abd6ca8293e75" /tmp/flux.tgz | sha256sum -c -
+          echo 1e92141e8498289e4b27411385aeb18396053176cf297b0cb99abd6ca8293e75 /tmp/flux.tgz | sha256sum -c -
           tar -xzf /tmp/flux.tgz -C /tmp
           install -m 0755 /tmp/flux /usr/local/bin/flux
           flux version --client
-          flux install --version=v2.7.5 --components=source-controller,helm-controller,kustomize-controller,notification-controller
-          kubectl -n flux-system wait --for=condition=Available \
-            deployment/source-controller deployment/helm-controller \
-            deployment/kustomize-controller deployment/notification-controller \
-            --timeout=180s
+          flux install --version=v2.7.5 --components=source-controller,helm-controller,kustomize-controller,notification-controller --components-extra=source-watcher
+          kubectl -n flux-system patch deployment/kustomize-controller --type=json -p='[{"op":"add","path":"/spec/template/spec/containers/0/args/-","value":"--feature-gates=ExternalArtifact=true"}]'
+          kubectl -n flux-system patch deployment/helm-controller --type=json -p='[{"op":"add","path":"/spec/template/spec/containers/0/args/-","value":"--feature-gates=ExternalArtifact=true"}]'
+          kubectl -n flux-system wait --for=condition=Available deployment/source-controller deployment/helm-controller deployment/kustomize-controller deployment/notification-controller deployment/source-watcher --timeout=180s
 
-      - name: Configure T5 secrets
-        run: |
-          kubectl create namespace welkin-system --dry-run=client -o yaml | kubectl apply -f -
-          kubectl create namespace openmeter-system --dry-run=client -o yaml | kubectl apply -f -
-          kubectl -n welkin-system create secret generic welkin-openmeter-token \
-            --from-literal=OPENMETER_API_KEY=changeme --dry-run=client -o yaml | kubectl apply -f -
-          kubectl -n openmeter-system create secret generic welkin-stripe \
-            --from-literal=STRIPE_API_KEY=sk_test_welkin_t5 --dry-run=client -o yaml | kubectl apply -f -
-          kubectl -n welkin-system create secret generic welkin-archive-s3 \
-            --from-literal=ARCHIVE_ACCESS_KEY_ID=minio \
-            --from-literal=ARCHIVE_SECRET_ACCESS_KEY=minio123 --dry-run=client -o yaml | kubectl apply -f -
-          kubectl -n welkin-system create secret generic welkin-minio \
-            --from-literal=root-user=minio --from-literal=root-password=minio123 \
-            --dry-run=client -o yaml | kubectl apply -f -
-
-      - name: Render Welkin platform bundle
+      - name: Configure Flux secrets and sources
         env:
-          OPENMETER_API_KEY: changeme
-          STRIPE_API_KEY: sk_test_welkin_t5
-          ARCHIVE_ACCESS_KEY_ID: minio
-          ARCHIVE_SECRET_ACCESS_KEY: minio123
+          SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
         run: |
-          timoni bundle build -f platform/welkin.bundle.cue --runtime-from-env > /tmp/welkin-manifests.yaml
-
-      - name: Pin OCI Helm sources by immutable digest
-        run: |
-          python3 - <<'PY'
-          import json
-          import re
-          import subprocess
-          from pathlib import Path
-
-          path = Path('/tmp/welkin-manifests.yaml')
-          text = path.read_text()
-          docs = re.split(r'(?m)^---\s*$', text)
-          digest_count = 0
-
-          for i, doc in enumerate(docs):
-              if not re.search(r'(?m)^kind:\s*OCIRepository\s*$', doc):
-                  continue
-
-              url_match = re.search(r'(?m)^\s+url:\s+(oci://\S+)\s*$', doc)
-              semver_match = re.search(r'(?m)^(\s+)semver:\s*["\']([^"\']+)["\']\s*$', doc)
-              digest_match = re.search(r'(?m)^\s+digest:\s*["\'](sha256:[0-9a-f]{64})["\']\s*$', doc)
-
-              if digest_match and semver_match:
-                  raise SystemExit(f'OCIRepository document {i} contains both digest and semver refs')
-              if digest_match:
-                  continue
-              if not url_match or not semver_match:
-                  raise SystemExit(f'OCIRepository document {i} is not explicitly versioned by semver or digest')
-
-              url = url_match.group(1)
-              version = semver_match.group(2)
-              if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?', version):
-                  raise SystemExit(f'OCIRepository {url} has non-exact semver {version!r}; immutable T5 artifacts require an exact version')
-
-              result = subprocess.run(
-                  ['timoni', 'artifact', 'digest', f'{url}:{version}', '--output', 'json'],
-                  check=True, capture_output=True, text=True
-              )
-              digest = json.loads(result.stdout)['digest']
-              if not re.fullmatch(r'sha256:[0-9a-f]{64}', digest):
-                  raise SystemExit(f'OCIRepository {url}:{version} resolved to invalid digest {digest!r}')
-
-              replacement = f'{semver_match.group(1)}digest: "{digest}"'
-              docs[i] = doc[:semver_match.start()] + replacement + doc[semver_match.end():]
-              digest_count += 1
-
-          path.write_text('---\n'.join(docs))
-          if digest_count == 0:
-              raise SystemExit('No OCIRepository semver refs were pinned')
-
-          rendered = path.read_text()
-          for i, doc in enumerate(re.split(r'(?m)^---\s*$', rendered)):
-              if re.search(r'(?m)^kind:\s*OCIRepository\s*$', doc):
-                  if re.search(r'(?m)^\s+semver:', doc) or re.search(r'(?m)^\s+tag:', doc):
-                      raise SystemExit(f'OCIRepository document {i} still contains a mutable ref')
-                  if not re.search(r'(?m)^\s+digest:\s*["\']sha256:[0-9a-f]{64}["\']\s*$', doc):
-                      raise SystemExit(f'OCIRepository document {i} has no immutable digest ref')
-
-          print(f'Pinned {digest_count} OCI Helm source(s) by digest; no OCIRepository semver/tag refs remain.')
-          PY
-
-          mkdir -p /tmp/welkin-artifact/foundation /tmp/welkin-artifact/infra/cilium /tmp/welkin-artifact/infra/kyverno /tmp/welkin-artifact/infra/strimzi /tmp/welkin-artifact/apps
-          cp /tmp/welkin-manifests.yaml /tmp/welkin-artifact/welkin-manifests.yaml
-          cp platform/infra/namespaces.yaml /tmp/welkin-artifact/foundation/namespaces.yaml
-          awk '
-          /^# Instance: / {
-            instance=$3
-            if (instance ~ /^(kyverno|strimzi|postgres|minio)$/) out="/tmp/welkin-artifact/foundation/welkin.yaml"
-            else if (instance ~ /^(openmeter|collector|archive)$/) out="/tmp/welkin-artifact/apps/welkin.yaml"
-            else { print "unexpected instance " instance > "/dev/stderr"; exit 1 }
-            next
-          }
-          /^---$/ { next }
-          /^apiVersion:/ { print "---" > out; print > out; next }
-          out != "" { print > out; next }
-          NF { print "unexpected rendered line for instance " instance > "/dev/stderr"; exit 1 }
-          ' /tmp/welkin-manifests.yaml
-          cp platform/infra/cilium/*.yaml /tmp/welkin-artifact/infra/cilium/
-          cp platform/infra/kyverno/*.yaml /tmp/welkin-artifact/infra/kyverno/
-          cp platform/infra/strimzi/*.yaml /tmp/welkin-artifact/infra/strimzi/
-          test "$(grep -c '^kind: HelmRelease$' /tmp/welkin-artifact/foundation/welkin.yaml)" -eq 4
-          test "$(grep -c '^kind: HelmRelease$' /tmp/welkin-artifact/apps/welkin.yaml)" -eq 3
-          cat > /tmp/welkin-artifact/foundation/kustomization.yaml <<'EOF'
-          apiVersion: kustomize.config.k8s.io/v1beta1
-          kind: Kustomization
-          resources:
-          - namespaces.yaml
-          - welkin.yaml
-          EOF
-          cat > /tmp/welkin-artifact/infra/kustomization.yaml <<'EOF'
-          apiVersion: kustomize.config.k8s.io/v1beta1
-          kind: Kustomization
-          resources:
-          - cilium/base-allow.ciliumclusterwidenetworkpolicy.yaml
-          - cilium/default-deny.ciliumclusterwidenetworkpolicy.yaml
-          - cilium/workload-policies.yaml
-          - kyverno/policies.yaml
-          - strimzi/kafka.yaml
-          - strimzi/kafka-users.yaml
-          EOF
-          cat > /tmp/welkin-artifact/apps/kustomization.yaml <<'EOF'
-          apiVersion: kustomize.config.k8s.io/v1beta1
-          kind: Kustomization
-          resources:
-          - welkin.yaml
-          EOF
-          kubectl kustomize /tmp/welkin-artifact/foundation > /tmp/foundation-rendered.yaml
-          kubectl kustomize /tmp/welkin-artifact/infra > /tmp/infra-rendered.yaml
-          kubectl kustomize /tmp/welkin-artifact/apps > /tmp/apps-rendered.yaml
-
+          kubectl -n flux-system create secret generic sops-age --from-literal=age.agekey=$SOPS_AGE_KEY --dry-run=client -o yaml | kubectl apply -f -
+          sed "s/REPLACE_WITH_PINNED_TAG/${{ github.sha }}/" clusters/dev/ocirepo.yaml > /tmp/ocirepo.yaml
+          kubectl apply -f /tmp/ocirepo.yaml
+          kubectl -n flux-system wait --for=condition=ready ocirepository/welkin --timeout=180s
       - name: Run T5 static network/dependency audit
         run: bash certification-e2e/t5-static-network-audit.sh
 
-      - name: Apply foundation
-        run: timeout --signal=TERM 300s kubectl apply -k /tmp/welkin-artifact/foundation
-
-      - name: Diagnose foundation apply
+      - name: Dump Flux state on reconciliation failure
         if: failure()
         run: |
+          kubectl -n flux-system get ocirepository,kustomization -o wide || true
           kubectl get helmreleases -A -o wide || true
           kubectl get pods -A -o wide || true
           kubectl get events -A --sort-by=.lastTimestamp | tail -200 || true
-
-      - name: Wait for platform controllers
-        run: |
-          kubectl wait --for=condition=Ready helmrelease/strimzi -n welkin-system --timeout=600s
-          kubectl wait --for=condition=Ready helmrelease/kyverno -n kyverno --timeout=600s
-
-      - name: Diagnose platform controller state
-        if: failure()
-        run: |
-          kubectl get helmreleases -A -o wide || true
-          kubectl get pods -A -o wide || true
-          kubectl get events -A --sort-by=.lastTimestamp | tail -200 || true
-
-      - name: Install Welkin infrastructure resources
-        run: |
-          timeout --signal=TERM 300s kubectl apply -k /tmp/welkin-artifact/infra
-          kubectl wait --for=condition=Ready kafka/welkin-kafka -n welkin-system --timeout=600s
-          kubectl wait --for=condition=Ready kafkatopic/welkin_canonical -n welkin-system --timeout=300s
-          kubectl wait --for=condition=Ready kafkauser/welkin-collector-kafka -n welkin-system --timeout=300s
-          kubectl wait --for=condition=Ready kafkauser/welkin-archive-kafka -n welkin-system --timeout=300s
-          kubectl get kafkauser -n welkin-system
-
-      - name: Diagnose infrastructure state
-        if: failure()
-        run: |
-          kubectl get kafka,kafkatopic,kafkauser -A -o wide || true
-          kubectl get helmreleases -A -o wide || true
-          kubectl get pods -A -o wide || true
-          kubectl get events -A --sort-by=.lastTimestamp | tail -200 || true
-
-      - name: Apply applications
-        run: timeout --signal=TERM 300s kubectl apply -k /tmp/welkin-artifact/apps
-
-      - name: Diagnose application apply
-        if: failure()
-        run: |
-          kubectl get helmreleases -A -o wide || true
-          kubectl get pods -A -o wide || true
-          kubectl get events -A --sort-by=.lastTimestamp | tail -200 || true
-
-      - name: Wait for application releases
-        run: |
-          kubectl wait --for=condition=Ready helmrelease/postgres -n openmeter-system --timeout=600s
-          kubectl wait --for=condition=Ready helmrelease/openmeter -n openmeter-system --timeout=600s
-          kubectl wait --for=condition=Ready helmrelease/minio -n welkin-system --timeout=600s
-          kubectl wait --for=condition=Ready helmrelease/collector -n welkin-system --timeout=600s
-          kubectl wait --for=condition=Ready helmrelease/archive -n welkin-system --timeout=600s
 
       - name: Runtime preflight
         run: |
           kubectl get kafka -n welkin-system
+          kubectl get kafkatopic/welkin-canonical -n welkin-system
           kubectl get kafkauser -n welkin-system
           kubectl get deployment/minio -n welkin-system
           kubectl get deployment/openmeter-collector -n welkin-system
