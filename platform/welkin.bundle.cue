@@ -72,7 +72,7 @@ runtime: {
 	}
 
 	// Welkin-owned canonical event bus. Strimzi Kafka, Welkin-owned topic.
-	// OpenMeter has NO ACL to this topic (see platform/infra/strimzi).
+	// OpenMeter has NO ACL to this topic (see the Timoni infra module).
 	kafka: {
 		bootstrap:       *"welkin-kafka-kafka-bootstrap.\(welkinNamespace).svc.cluster.local:9093" | string @timoni(runtime:string:KAFKA_BOOTSTRAP)
 		topic:           *"welkin_canonical" | string @timoni(runtime:string:KAFKA_TOPIC)
@@ -630,7 +630,7 @@ strimziValues: {
 
 // Welkin platform bundle. Renders to Flux HelmReleases via the
 // flux-helm-release Timoni module; CI pushes the rendered manifests + the
-// policy/CR YAMLs under platform/infra as a cosign-signed OCI artifact that
+// complete Welkin desired state from the Timoni infra module as part of the cosign-signed OCI artifact that
 // Flux reconciles (NO `timoni bundle apply`).
 //
 // Trust domains:
@@ -715,5 +715,12 @@ bundle: {
 			namespace: runtime.welkinNamespace
 			values:    minioValues
 		}
+
+		infra: {
+			module: url: "file://./infra"
+			namespace: runtime.welkinNamespace
+			values: mode: "foundation"
+		}
+
 	}
 }

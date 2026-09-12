@@ -80,7 +80,7 @@ No new policy is introduced merely to make the audit pass.
 
 ## T5-19 - KafkaUser readiness
 
-Both workload KafkaUsers are declared in `platform/infra/strimzi/kafka-users.yaml`.
+Both workload KafkaUsers are declared in the Timoni `platform/infra` module.
 The T5 workflow now waits explicitly for both resources to report `Ready` before
 application deployment:
 
