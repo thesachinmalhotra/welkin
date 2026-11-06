@@ -16,8 +16,8 @@ module: {
 
 product: {
 	charts: {
-		fluxAioVersion:    "2.9.4-0"
 		fluxModuleVersion: "2.9.4-0"
+		fluxModuleDigest:  "sha256:3b6e8f5d47ae49eea0d90c2d29924837a7fc16560bf03547f57b3254eb9518a6"
 		openmeterVersion:  "1.0.0-beta.232"
 		collectorVersion:  "1.0.0-beta.232"
 		postgresqlVersion: "16.1.2"
@@ -42,14 +42,9 @@ product: {
 
 // Welkin Runtime — the environment API.
 // Answers exactly one question: "how does this Welkin release run HERE?"
-// Only genuinely environment-specific values: namespaces, external endpoints,
-// credentials, storage locations, capacity. Product definition lives in
-// platform/product.cue.
-//
-// SECURITY: every secret-bearing field is a SOPS-encrypted injection point.
-// Plaintext defaults below are dev-only and MUST be overridden via SOPS in
-// any real cluster (see platform/flux/sops/). "changeme" is a canary that
-// fails admission via Kyverno if it ever reaches a non-dev namespace.
+// Only non-secret environment-specific values live here: namespaces, service
+// endpoints, storage locations and topology. Secrets are supplied as SOPS-
+// encrypted Kubernetes Secrets and referenced through HelmRelease valuesFrom.
 
 runtime: {
 	// Trust domains. OpenMeter is an untrusted tenant, confined to its own
@@ -59,20 +54,11 @@ runtime: {
 
 	openmeter: {
 		url:   *"http://openmeter-api.\(economicNamespace).svc.cluster.local" | string @timoni(runtime:string:OPENMETER_URL)
-		token: *"changeme" | string @timoni(runtime:string:OPENMETER_TOKEN)
 	}
 
-	postgres: {
-		host:             *"welkin-postgres" | string @timoni(runtime:string:POSTGRES_HOST)
-		port:             *"5432" | string @timoni(runtime:string:POSTGRES_PORT)
-		username:         *"application" | string @timoni(runtime:string:POSTGRES_USERNAME)
-		password:         *"application" | string @timoni(runtime:string:POSTGRES_PASSWORD)
-		database:         *"application" | string @timoni(runtime:string:POSTGRES_DATABASE)
-		postgresPassword: *"application" | string @timoni(runtime:string:POSTGRES_ADMIN_PASSWORD)
-	}
 
 	// Welkin-owned canonical event bus. Strimzi Kafka, Welkin-owned topic.
-	// OpenMeter has NO ACL to this topic (see the Timoni infra module).
+	// OpenMeter has NO ACL to this topic (see the native Strimzi resources).
 	kafka: {
 		bootstrap:       *"welkin-kafka-kafka-bootstrap.\(welkinNamespace).svc.cluster.local:9093" | string @timoni(runtime:string:KAFKA_BOOTSTRAP)
 		topic:           *"welkin_canonical" | string @timoni(runtime:string:KAFKA_TOPIC)
@@ -117,12 +103,10 @@ openmeterValues: {
 		createNamespace: true
 		timeout:         15
 	}
+	helmValuesFrom: [{kind: "Secret", name: "welkin-openmeter-values", valuesKey: "values.yaml"}]
 	helmValues: {
-		// postgresql.enabled is universally false — the chart's mergeOverwrite
-		// would replace our sslmode=disable DSN with a TLS-requiring one, so we
-		// disable the subchart entirely and own Postgres as a Welkin economic-plane
-		// component (platform/economic/postgres.cue). Both dev and prod topologies
-		// now use the same wiring: postgresql disabled, DSN from runtime.inject.
+		// Postgres is a separate HelmRelease in the economic namespace. The
+		// DSN is injected from the SOPS-encrypted values Secret above.
 		svix: {
 			enabled: false
 		}
@@ -135,11 +119,7 @@ openmeterValues: {
 			enabled: false
 		}
 		config: {
-			// Use URL only — params left empty so IsEmpty() is true and AsURL()
-			// returns the URL directly. This avoids the uint16 Port decode that
-			// was failing with "" even when port 5432 was set.
 			postgres: {
-				url:         "postgres://\(runtime.postgres.username):\(runtime.postgres.password)@\(runtime.postgres.host):\(runtime.postgres.port)/\(runtime.postgres.database)?sslmode=disable"
 				autoMigrate: "migration"
 			}
 			meters: meterCatalog
@@ -147,9 +127,8 @@ openmeterValues: {
 	}
 }
 
-// Welkin-owned development Postgres (Economic Plane dependency).
-// Confined to economicNamespace (OpenMeter's trust domain) — Welkin control
-// plane (collector/archive) has no credentials to it.
+// Welkin-owned Postgres HelmRelease in OpenMeter's trust domain. Database
+// credentials are supplied by a separate SOPS-encrypted values Secret.
 postgresValues: {
 	repository: url: "oci://registry-1.docker.io/bitnamicharts"
 	chart: {
@@ -161,14 +140,9 @@ postgresValues: {
 		createNamespace: true
 		timeout:         15
 	}
+	helmValuesFrom: [{kind: "Secret", name: "welkin-postgres-values", valuesKey: "values.yaml"}]
 	helmValues: {
 		fullnameOverride: "welkin-postgres"
-		auth: {
-			username:         runtime.postgres.username
-			password:         runtime.postgres.password
-			database:         runtime.postgres.database
-			postgresPassword: runtime.postgres.postgresPassword
-		}
 		image: repository: "bitnamilegacy/postgresql"
 	}
 }
@@ -211,7 +185,7 @@ collectorValues: {
 			url: runtime.openmeter.url
 			// API key is injected at runtime from the SOPS-encrypted
 			// `welkin-openmeter-token` Secret via envFrom (see helmValues.envFrom).
-			token: "${OPENMETER_API_KEY:-dev-key}"
+			token: "${OPENMETER_API_KEY}"
 		}
 
 		// Mount the Strimzi TLS user Secret for the welkin_canonical producer.
@@ -362,7 +336,7 @@ collectorValues: {
 										headers: {
 											// Bearer token injected from the `welkin-openmeter-token`
 											// Secret via envFrom. Default keeps local gates running.
-											Authorization: "Bearer ${OPENMETER_API_KEY:-dev-key}"
+											Authorization: "Bearer ${OPENMETER_API_KEY}"
 											"Content-Type": "application/json"
 										}
 										timeout:            "30s"
@@ -651,6 +625,7 @@ bundle: {
 			module: {
 				url:     "oci://ghcr.io/stefanprodan/modules/flux-helm-release"
 				version: product.charts.fluxModuleVersion
+				digest:  product.charts.fluxModuleDigest
 			}
 			namespace: "kyverno"
 			values:    kyvernoValues
@@ -660,6 +635,7 @@ bundle: {
 			module: {
 				url:     "oci://ghcr.io/stefanprodan/modules/flux-helm-release"
 				version: product.charts.fluxModuleVersion
+				digest:  product.charts.fluxModuleDigest
 			}
 			namespace: runtime.welkinNamespace
 			values:    strimziValues
@@ -669,6 +645,7 @@ bundle: {
 			module: {
 				url:     "oci://ghcr.io/stefanprodan/modules/flux-helm-release"
 				version: product.charts.fluxModuleVersion
+				digest:  product.charts.fluxModuleDigest
 			}
 			namespace: runtime.economicNamespace
 			values:    postgresValues
@@ -678,6 +655,7 @@ bundle: {
 			module: {
 				url:     "oci://ghcr.io/stefanprodan/modules/flux-helm-release"
 				version: product.charts.fluxModuleVersion
+				digest:  product.charts.fluxModuleDigest
 			}
 			namespace: runtime.economicNamespace
 			values: openmeterValues & {
@@ -689,6 +667,7 @@ bundle: {
 			module: {
 				url:     "oci://ghcr.io/stefanprodan/modules/flux-helm-release"
 				version: product.charts.fluxModuleVersion
+				digest:  product.charts.fluxModuleDigest
 			}
 			namespace: runtime.welkinNamespace
 			values: collectorValues & {
@@ -700,6 +679,7 @@ bundle: {
 			module: {
 				url:     "oci://ghcr.io/stefanprodan/modules/flux-helm-release"
 				version: product.charts.fluxModuleVersion
+				digest:  product.charts.fluxModuleDigest
 			}
 			namespace: runtime.welkinNamespace
 			values: archiveValues & {
@@ -711,14 +691,11 @@ bundle: {
 			module: {
 				url:     "oci://ghcr.io/stefanprodan/modules/flux-helm-release"
 				version: product.charts.fluxModuleVersion
+				digest:  product.charts.fluxModuleDigest
 			}
 			namespace: runtime.welkinNamespace
 			values:    minioValues
 		}
 
-		infra: {
-			module: url: "file://./infra"
-			namespace: runtime.welkinNamespace
-		}
 	}
 }

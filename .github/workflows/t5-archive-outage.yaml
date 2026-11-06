@@ -5,6 +5,7 @@ on:
 
 permissions:
   contents: read
+  packages: read
 
 concurrency:
   group: welkin-t5-kind
@@ -63,19 +64,34 @@ jobs:
           tar -xzf /tmp/flux.tgz -C /tmp
           install -m 0755 /tmp/flux /usr/local/bin/flux
           flux version --client
-          flux install --version=v2.7.5 --components=source-controller,helm-controller,kustomize-controller,notification-controller --components-extra=source-watcher
-          kubectl -n flux-system patch deployment/kustomize-controller --type=json -p='[{"op":"add","path":"/spec/template/spec/containers/0/args/-","value":"--feature-gates=ExternalArtifact=true"}]'
-          kubectl -n flux-system patch deployment/helm-controller --type=json -p='[{"op":"add","path":"/spec/template/spec/containers/0/args/-","value":"--feature-gates=ExternalArtifact=true"}]'
-          kubectl -n flux-system wait --for=condition=Available deployment/source-controller deployment/helm-controller deployment/kustomize-controller deployment/notification-controller deployment/source-watcher --timeout=180s
+          flux install --version=v2.7.5 --components=source-controller,helm-controller,kustomize-controller,notification-controller
+          kubectl -n flux-system wait --for=condition=Available deployment/source-controller deployment/helm-controller deployment/kustomize-controller deployment/notification-controller --timeout=180s
 
-      - name: Configure Flux secrets and sources
+      - name: Install Timoni for immutable artifact resolution
+        run: |
+          curl -fsSL -o /tmp/timoni.tgz https://github.com/stefanprodan/timoni/releases/download/v0.34.0/timoni_0.34.0_linux_amd64.tar.gz
+          tar -xzf /tmp/timoni.tgz -C /tmp
+          install -m 0755 /tmp/timoni /usr/local/bin/timoni
+          timoni version
+
+      - name: Configure Flux and reconcile the pinned artifact
         env:
           SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ARTIFACT: oci://ghcr.io/${{ github.repository_owner }}/welkin-manifests
         run: |
-          kubectl -n flux-system create secret generic sops-age --from-literal=age.agekey=$SOPS_AGE_KEY --dry-run=client -o yaml | kubectl apply -f -
-          sed "s/REPLACE_WITH_PINNED_TAG/${{ github.sha }}/" clusters/dev/ocirepo.yaml > /tmp/ocirepo.yaml
+          set -euo pipefail
+          kubectl -n flux-system create secret generic sops-age --from-literal=age.agekey="$SOPS_AGE_KEY" --dry-run=client -o yaml | kubectl apply -f -
+          echo "$GITHUB_TOKEN" | timoni registry login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          DIGEST=$(timoni artifact digest "$ARTIFACT:${{ github.sha }}" --output json | jq -er '.digest')
+          [[ "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
+          sed "s/REPLACE_WITH_PINNED_DIGEST/$DIGEST/" clusters/dev/ocirepo.yaml > /tmp/ocirepo.yaml
           kubectl apply -f /tmp/ocirepo.yaml
           kubectl -n flux-system wait --for=condition=ready ocirepository/welkin --timeout=180s
+          kubectl apply -f clusters/dev/kustomization.yaml
+          kubectl -n flux-system wait --for=condition=Ready kustomization/welkin-foundation --timeout=900s
+          kubectl -n flux-system wait --for=condition=Ready kustomization/welkin-infra --timeout=900s
+          kubectl -n flux-system wait --for=condition=Ready kustomization/welkin-apps --timeout=900s
       - name: Run T5 static network/dependency audit
         run: bash certification-e2e/t5-static-network-audit.sh
 

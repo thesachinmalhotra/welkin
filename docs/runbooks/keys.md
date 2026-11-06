@@ -1,65 +1,37 @@
-# Key Generation & Wiring
+# Key generation and wiring
 
-Two mechanisms protect the artifact: **age** (SOPS secret encryption) and
-**keyless cosign** (artifact signature verification via GHA OIDC).
+Welkin uses two independent trust mechanisms:
 
-## 1. Generate age keypair (SOPS)
+- **age/SOPS** encrypts Kubernetes Secret manifests before they enter the OCI artifact.
+- **Cosign keyless** signs the artifact with GitHub Actions OIDC; Flux verifies the workflow identity.
 
-```bash
-age-keygen -o keys/age.key        # prints PUBLIC key (age1...)
+## 1. Generate an age keypair
+
+```sh
+age-keygen -o keys/age.key
 ```
 
-Never commit `keys/age.key`. Add `keys/` to `.gitignore`.
+Keep `keys/age.key` out of Git. Store the public recipient (`age1...`) as the GitHub repository variable `SOPS_AGE_RECIPIENT`. Store the private key as the GitHub Actions secret `SOPS_AGE_KEY` for disposable T5 clusters, and provision the same private key to production clusters as `flux-system/sops-age` through the cluster's secret-management process.
 
-Cosign is keyless — no `cosign generate-key-pair`, no `cosign.key`/`cosign.pub`,
-no `cosign-public-key` Secret. CI signs with ambient GHA OIDC
-(`permissions: id-token: write`); Flux verifies via
-`clusters/*/ocirepo.yaml: spec.verify.matchOIDCIdentity`.
+The build workflow passes the recipient explicitly to `sops --encrypt --age`; no committed `.sops.yaml` recipient placeholder is used.
 
-## 2. Wire age (SOPS)
+## 2. CI credentials
 
-Edit `.sops.yaml` — replace `REPLACE_WITH_AGE_PUBLIC_KEY` with the age public
-key. Re-encrypt secrets:
+The build workflow requires these GitHub Actions secrets:
 
-```bash
-SOPS_AGE_KEY_FILE=keys/age.key sops updatekeys <secret-file>
-```
+- `OPENMETER_API_KEY`
+- `STRIPE_API_KEY`
+- `ARCHIVE_S3_ACCESS_KEY_ID`
+- `ARCHIVE_S3_SECRET_ACCESS_KEY`
+- `POSTGRES_USERNAME`
+- `POSTGRES_PASSWORD`
+- `POSTGRES_DATABASE`
+- `POSTGRES_ADMIN_PASSWORD`
 
-Base64 the private key into every `clusters/*/secrets.yaml`:
+It creates Secret resources, encrypts the multi-document manifest with the public age recipient, and packages only the encrypted document. The database credentials are consumed through the official `flux-helm-release` module's `helmValuesFrom`; they are not embedded in rendered HelmRelease values.
 
-```bash
-kubectl create secret generic sops-age -n flux-system \
-  --from-file=age.agekey=keys/age.key --dry-run=client -o jsonpath='{.data.age\.agekey}'
-```
+## 3. Verify artifact signatures
 
-Paste that value over `REPLACE_WITH_BASE64_AGE_PRIVATE_KEY`.
+No Cosign keypair is generated. GitHub Actions signs the published artifact digest using OIDC. `clusters/dev/ocirepo.yaml` constrains Flux verification to the `build.yaml` workflow identity on the `main`/`genus` branches and version tags.
 
-## 3. Wire cosign (Flux verify) — keyless
-
-No key to wire. Confirm `clusters/*/ocirepo.yaml` contains:
-
-```yaml
-verify:
-  provider: cosign
-  matchOIDCIdentity:
-    - issuer: "^https://token.actions.githubusercontent.com$"
-      subject: "^https://github.com/<OWNER>/<REPO>/.github/workflows/build.yaml@refs/heads/main$"
-    - issuer: "^https://token.actions.githubusercontent.com$"
-      subject: "^https://github.com/<OWNER>/<REPO>/.github/workflows/build.yaml@refs/tags/v.*$"
-```
-
-`subject` must match the workflow that runs `flux push artifact` + `cosign sign`
-(`build.yaml`, not any ephemeral cert workflow). Flux source-controller verifies
-the Fulcio cert + Rekor inclusion; `kubectl describe ocirepository welkin` shows
-`SourceVerified: True` or `VerificationError: no matching signatures`.
-
-## 4. CI secrets
-
-Set in the `build.yaml` repo / environment:
-
-- `OPENMETER_API_KEY`, `STRIPE_API_KEY`, `ARCHIVE_S3_ACCESS_KEY_ID`,
-  `ARCHIVE_S3_SECRET_ACCESS_KEY` — injected as SOPS-encrypted Secrets;
-  `build.yaml` has no `COSIGN_PRIVATE_KEY`.
-
-The private `age.key` is also needed by Flux on the cluster — ship it via a
-sealed secret / external secrets manager into `flux-system` as `sops-age`.
+The artifact is consumed by digest, not a mutable tag. The T5 workflow resolves the digest for the commit tag with Timoni, substitutes it into the OCIRepository, and verifies the signature before Flux extracts the Timoni content layer.

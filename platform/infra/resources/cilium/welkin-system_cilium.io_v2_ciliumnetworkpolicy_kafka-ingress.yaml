@@ -1,0 +1,21 @@
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: kafka-ingress
+  namespace: welkin-system
+spec:
+  endpointSelector:
+    matchLabels:
+      strimzi.io/cluster: welkin-kafka
+  ingress:
+  - fromEndpoints:
+    - matchLabels:
+        app.kubernetes.io/name: openmeter-collector
+        k8s:io.kubernetes.pod.namespace: welkin-system
+    - matchLabels:
+        app.kubernetes.io/name: welkin-archive
+        k8s:io.kubernetes.pod.namespace: welkin-system
+    toPorts:
+    - ports:
+      - port: 9093
+        protocol: TCP

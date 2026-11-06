@@ -1,48 +1,5 @@
-# Flux deployment graph for the signed Welkin OCI artifact.
-# ArtifactGenerator decomposes the single Timoni OCI artifact into the two
-# lifecycle boundaries required by the Strimzi CRD/controller dependency.
----
-apiVersion: source.extensions.fluxcd.io/v1beta1
-kind: ArtifactGenerator
-metadata:
-  name: welkin
-  namespace: flux-system
-spec:
-  sources:
-    - alias: welkin
-      kind: OCIRepository
-      name: welkin
-  artifacts:
-    - name: foundation
-      originRevision: "@welkin"
-      copy:
-        - from: "@welkin/welkin-secrets.yaml"
-          to: "@artifact/"
-        - from: "@welkin/kyverno/**"
-          to: "@artifact/"
-        - from: "@welkin/strimzi/**"
-          to: "@artifact/"
-        - from: "@welkin/postgres/**"
-          to: "@artifact/"
-        - from: "@welkin/openmeter/**"
-          to: "@artifact/"
-        - from: "@welkin/collector/**"
-          to: "@artifact/"
-        - from: "@welkin/archive/**"
-          to: "@artifact/"
-        - from: "@welkin/minio/**"
-          to: "@artifact/"
-        - from: "@welkin/infra/v1_namespace_*.yaml"
-          to: "@artifact/"
-        - from: "@welkin/infra/*cilium.io_v2_*.yaml"
-          to: "@artifact/"
-        - from: "@welkin/infra/kyverno.io_v1_*.yaml"
-          to: "@artifact/"
-    - name: strimzi
-      originRevision: "@welkin"
-      copy:
-        - from: "@welkin/infra/*kafka.strimzi.io_v1beta2_*.yaml"
-          to: "@artifact/"
+# Native Flux reconciliation of the single signed Welkin OCI artifact.
+# Each stage is a Kustomize tree extracted directly by OCIRepository.
 ---
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
@@ -52,11 +9,12 @@ metadata:
 spec:
   interval: 10m
   retryInterval: 30s
-  path: "./"
+  path: "./foundation"
   prune: true
+  wait: true
   sourceRef:
-    kind: ExternalArtifact
-    name: foundation
+    kind: OCIRepository
+    name: welkin
   decryption:
     provider: sops
     secretRef:
@@ -83,17 +41,53 @@ spec:
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata:
-  name: welkin-strimzi
+  name: welkin-infra
   namespace: flux-system
 spec:
   interval: 10m
   retryInterval: 30s
-  path: "./"
+  path: "./infra"
   prune: true
+  wait: true
   sourceRef:
-    kind: ExternalArtifact
-    name: strimzi
+    kind: OCIRepository
+    name: welkin
   dependsOn:
     - name: welkin-foundation
+  healthChecks:
+    - apiVersion: kafka.strimzi.io/v1beta2
+      kind: Kafka
+      name: welkin-kafka
+      namespace: welkin-system
+  timeout: 15m
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: welkin-apps
+  namespace: flux-system
+spec:
+  interval: 10m
+  retryInterval: 30s
+  path: "./apps"
+  prune: true
   wait: true
+  sourceRef:
+    kind: OCIRepository
+    name: welkin
+  dependsOn:
+    - name: welkin-infra
+  healthChecks:
+    - apiVersion: helm.toolkit.fluxcd.io/v2
+      kind: HelmRelease
+      name: openmeter
+      namespace: openmeter-system
+    - apiVersion: helm.toolkit.fluxcd.io/v2
+      kind: HelmRelease
+      name: collector
+      namespace: welkin-system
+    - apiVersion: helm.toolkit.fluxcd.io/v2
+      kind: HelmRelease
+      name: archive
+      namespace: welkin-system
   timeout: 15m

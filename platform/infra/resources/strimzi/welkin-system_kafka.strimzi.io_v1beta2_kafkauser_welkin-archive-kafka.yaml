@@ -1,0 +1,27 @@
+apiVersion: kafka.strimzi.io/v1beta2
+kind: KafkaUser
+metadata:
+  labels:
+    strimzi.io/cluster: welkin-kafka
+  name: welkin-archive-kafka
+  namespace: welkin-system
+spec:
+  authentication:
+    type: tls
+  authorization:
+    acls:
+    - operations:
+      - Read
+      - Describe
+      resource:
+        name: welkin_canonical
+        patternType: literal
+        type: topic
+    - operations:
+      - Read
+      - Describe
+      resource:
+        name: welkin-archive
+        patternType: literal
+        type: group
+    type: simple

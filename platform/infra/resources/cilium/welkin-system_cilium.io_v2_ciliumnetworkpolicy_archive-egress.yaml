@@ -1,0 +1,26 @@
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: archive-egress
+  namespace: welkin-system
+spec:
+  egress:
+  - toEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: welkin-system
+        strimzi.io/cluster: welkin-kafka
+    toPorts:
+    - ports:
+      - port: "9093"
+        protocol: TCP
+  - toEndpoints:
+    - matchLabels:
+        app.kubernetes.io/name: minio
+        k8s:io.kubernetes.pod.namespace: welkin-system
+    toPorts:
+    - ports:
+      - port: "9000"
+        protocol: TCP
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: welkin-archive

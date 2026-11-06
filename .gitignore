@@ -9,3 +9,5 @@ age.pub
 .env.*
 !.env.example
 /tmp/
+
+platform/runtime/*.env

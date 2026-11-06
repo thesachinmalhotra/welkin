@@ -1,24 +1,8 @@
-# Build, sign, and push the Welkin platform artifact.
-#
-# Pipeline (matches docs/architecture.md):
-#   1. timoni bundle build        -> plain manifests (no secrets inline)
-#   2. generate SOPS-encrypted Secrets from CI secrets (age public key in .sops.yaml)
-#   3. flux push artifact         -> OCI artifact (signed, encrypted), digest captured
-#   4. cosign sign (keyless)      -> binds GHA OIDC identity, verified via
-#                                    matchOIDCIdentity in clusters/*/ocirepo.yaml
-#
-# Required repo secrets:
-#   OPENMETER_API_KEY, STRIPE_API_KEY,
-#   ARCHIVE_S3_ACCESS_KEY_ID, ARCHIVE_S3_SECRET_ACCESS_KEY
-# (SOPS_AGE_KEY still needs to decode secrets at apply time, but cosign is
-# keyless — no COSIGN_PRIVATE_KEY; no cosign-public-key secret on the cluster.)
-# The age PUBLIC key lives in .sops.yaml (committed); the age private key is
-# only needed by Flux at apply time (clusters/*/secrets.yaml).
-
+# Build, sign and verify the immutable Welkin product artifact.
 name: build
 on:
   push:
-    branches: [main]
+    branches: [main, genus]
     tags: ["v*"]
   workflow_dispatch:
 
@@ -37,149 +21,154 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install timoni
+      - name: Install Timoni
         run: |
           curl -fsSL -o /tmp/timoni.tgz https://github.com/stefanprodan/timoni/releases/download/v0.34.0/timoni_0.34.0_linux_amd64.tar.gz
           tar -xzf /tmp/timoni.tgz -C /tmp
           install -m 0755 /tmp/timoni /usr/local/bin/timoni
+          timoni version
 
-      - name: Install cosign
+      - name: Install Kustomize
+        run: |
+          curl -fsSL -o /tmp/kustomize.tgz https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2Fv5.7.1/kustomize_v5.7.1_linux_amd64.tar.gz
+          tar -xzf /tmp/kustomize.tgz -C /tmp
+          install -m 0755 /tmp/kustomize /usr/local/bin/kustomize
+          kustomize version
+
+      - name: Install Cosign
         uses: sigstore/cosign-installer@v3.7.0
 
-      - name: Install sops
+      - name: Install SOPS
         run: |
           curl -fsSL -o /usr/local/bin/sops \
             https://github.com/getsops/sops/releases/download/v3.9.1/sops-v3.9.1.linux.amd64
           chmod +x /usr/local/bin/sops
 
-      - name: Install flux
-        run: curl -fsSL https://fluxcd.io/install.sh | bash
+      - name: Validate and render the authoritative Timoni bundle
+        env:
+          WELKIN_NAMESPACE: ${{ vars.WELKIN_NAMESPACE || 'welkin-system' }}
+          ECONOMIC_NAMESPACE: ${{ vars.ECONOMIC_NAMESPACE || 'openmeter-system' }}
+          OPENMETER_URL: ${{ vars.OPENMETER_URL || format('http://openmeter-api.{0}.svc.cluster.local', vars.ECONOMIC_NAMESPACE || 'openmeter-system') }}
+          KAFKA_BOOTSTRAP: ${{ vars.KAFKA_BOOTSTRAP || format('welkin-kafka-kafka-bootstrap.{0}.svc.cluster.local:9093', vars.WELKIN_NAMESPACE || 'welkin-system') }}
+          KAFKA_TOPIC: ${{ vars.KAFKA_TOPIC || 'welkin_canonical' }}
+          KAFKA_COLLECTOR_SECRET: ${{ vars.KAFKA_COLLECTOR_SECRET || 'welkin-collector-kafka' }}
+          KAFKA_ARCHIVE_SECRET: ${{ vars.KAFKA_ARCHIVE_SECRET || 'welkin-archive-kafka' }}
+          ARCHIVE_S3_ENDPOINT: ${{ vars.ARCHIVE_S3_ENDPOINT || format('http://minio.{0}.svc.cluster.local:9000', vars.WELKIN_NAMESPACE || 'welkin-system') }}
+          ARCHIVE_S3_BUCKET: ${{ vars.ARCHIVE_S3_BUCKET || 'welkin-archive' }}
+          ARCHIVE_S3_REGION: ${{ vars.ARCHIVE_S3_REGION || 'us-east-1' }}
+          ARCHIVE_S3_FORCE_PATH_STYLE: ${{ vars.ARCHIVE_S3_FORCE_PATH_STYLE || 'true' }}
+        run: |
+          timoni bundle vet -f platform/welkin.bundle.cue --runtime-from-env
+          timoni bundle build -f platform/welkin.bundle.cue \
+            --runtime-from-env --output-dir /tmp/welkin-render
 
-      - name: Render platform bundle
-        run: timoni bundle build -f platform/welkin.bundle.cue > /tmp/welkin-manifests.yaml
-
-      - name: Generate SOPS-encrypted Secrets and assemble Flux artifact directory
+      - name: Assemble native Kustomize stages and SOPS secrets
         env:
           OPENMETER_API_KEY: ${{ secrets.OPENMETER_API_KEY }}
           STRIPE_API_KEY: ${{ secrets.STRIPE_API_KEY }}
           ARCHIVE_S3_ACCESS_KEY_ID: ${{ secrets.ARCHIVE_S3_ACCESS_KEY_ID }}
           ARCHIVE_S3_SECRET_ACCESS_KEY: ${{ secrets.ARCHIVE_S3_SECRET_ACCESS_KEY }}
+          POSTGRES_USERNAME: ${{ secrets.POSTGRES_USERNAME }}
+          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+          POSTGRES_DATABASE: ${{ secrets.POSTGRES_DATABASE }}
+          POSTGRES_ADMIN_PASSWORD: ${{ secrets.POSTGRES_ADMIN_PASSWORD }}
+          SOPS_AGE_RECIPIENT: ${{ vars.SOPS_AGE_RECIPIENT }}
+          WELKIN_NAMESPACE: ${{ vars.WELKIN_NAMESPACE || 'welkin-system' }}
+          ECONOMIC_NAMESPACE: ${{ vars.ECONOMIC_NAMESPACE || 'openmeter-system' }}
+          POSTGRES_HOST: ${{ vars.POSTGRES_HOST || 'welkin-postgres' }}
+          POSTGRES_PORT: ${{ vars.POSTGRES_PORT || '5432' }}
         run: |
-          cat > /tmp/welkin-secrets.yaml <<EOF
-          apiVersion: v1
-          kind: Secret
-          metadata:
-            name: welkin-openmeter-token
-            namespace: welkin-system
-          type: Opaque
-          stringData:
-            OPENMETER_API_KEY: "$OPENMETER_API_KEY"
-          ---
-          apiVersion: v1
-          kind: Secret
-          metadata:
-            name: welkin-stripe
-            namespace: openmeter-system
-          type: Opaque
-          stringData:
-            STRIPE_API_KEY: "$STRIPE_API_KEY"
-          ---
-          apiVersion: v1
-          kind: Secret
-          metadata:
-            name: welkin-archive-s3
-            namespace: welkin-system
-          type: Opaque
-          stringData:
-            ARCHIVE_ACCESS_KEY_ID: "$ARCHIVE_S3_ACCESS_KEY_ID"
-            ARCHIVE_SECRET_ACCESS_KEY: "$ARCHIVE_S3_SECRET_ACCESS_KEY"
-          ---
-          apiVersion: v1
-          kind: Secret
-          metadata:
-            name: welkin-minio
-            namespace: welkin-system
-          type: Opaque
-          stringData:
-            root-user: "$ARCHIVE_S3_ACCESS_KEY_ID"
-            root-password: "$ARCHIVE_S3_SECRET_ACCESS_KEY"
-          EOF
-          # .sops.yaml carries the age public key -> encrypts stringData only.
-          sops --encrypt -i /tmp/welkin-secrets.yaml
-          # Flux artifact is deliberately split by lifecycle dependency so CRDs
-          # and controllers exist before their custom resources are reconciled.
-          # The three Flux Kustomizations in clusters/dev consume these paths:
-          # foundation -> infra -> apps.
-          mkdir -p /tmp/artifact/foundation /tmp/artifact/infra/cilium /tmp/artifact/infra/kyverno /tmp/artifact/infra/strimzi /tmp/artifact/apps
-          cp /tmp/welkin-secrets.yaml /tmp/artifact/foundation/welkin-secrets.yaml
-          cp platform/infra/namespaces.yaml /tmp/artifact/foundation/namespaces.yaml
-          rm -f /tmp/artifact/foundation/welkin.yaml /tmp/artifact/apps/welkin.yaml
-          # Cilium is bootstrap-only: T5 installs it before Flux so cluster networking exists
-          # before Flux reconciliation. It is copied from platform/infra, not rendered by Timoni.
-          # Keep this split aligned with the bundle: Timoni owns the seven Welkin releases;
-          # Cilium must not acquire a second deployment authority through the product bundle.
-          awk '
-          /^# Instance: / {
-            instance=$3
-            if (instance ~ /^(kyverno|strimzi|postgres|minio)$/) out="/tmp/artifact/foundation/welkin.yaml"
-            else if (instance ~ /^(openmeter|collector|archive)$/) out="/tmp/artifact/apps/welkin.yaml"
-            else { print "unexpected instance " instance > "/dev/stderr"; exit 1 }
-            next
-          }
-          /^---$/ { next }
-          /^apiVersion:/ { print "---" > out; print > out; next }
-          out != "" { print > out; next }
-          NF { print "unexpected rendered line for instance " instance > "/dev/stderr"; exit 1 }
-          ' /tmp/welkin-manifests.yaml
-          test -s /tmp/artifact/foundation/welkin.yaml
-          test -s /tmp/artifact/apps/welkin.yaml
-          cp platform/infra/cilium/*.yaml /tmp/artifact/infra/cilium/
-          cp platform/infra/kyverno/*.yaml /tmp/artifact/infra/kyverno/
-          cp platform/infra/strimzi/*.yaml /tmp/artifact/infra/strimzi/
-          cat > /tmp/artifact/foundation/kustomization.yaml <<'EOF'
-          apiVersion: kustomize.config.k8s.io/v1beta1
-          kind: Kustomization
-          resources:
-          - namespaces.yaml
-          - welkin.yaml
-          - welkin-secrets.yaml
-          EOF
-          cat > /tmp/artifact/infra/kustomization.yaml <<'EOF'
-          apiVersion: kustomize.config.k8s.io/v1beta1
-          kind: Kustomization
-          resources:
-          - cilium/base-allow.ciliumclusterwidenetworkpolicy.yaml
-          - cilium/default-deny.ciliumclusterwidenetworkpolicy.yaml
-          - cilium/workload-policies.yaml
-          - kyverno/policies.yaml
-          - strimzi/kafka.yaml
-          - strimzi/kafka-users.yaml
-          EOF
-          cat > /tmp/artifact/apps/kustomization.yaml <<'EOF'
-          apiVersion: kustomize.config.k8s.io/v1beta1
-          kind: Kustomization
-          resources:
-          - welkin.yaml
-          EOF
-          # Build each artifact stage exactly as Flux kustomize-controller will.
-          kubectl kustomize /tmp/artifact/foundation > /dev/null
-          kubectl kustomize /tmp/artifact/infra > /dev/null
-          kubectl kustomize /tmp/artifact/apps > /dev/null
+          set -euo pipefail
+          test -n "$SOPS_AGE_RECIPIENT"
+          for name in OPENMETER_API_KEY STRIPE_API_KEY ARCHIVE_S3_ACCESS_KEY_ID ARCHIVE_S3_SECRET_ACCESS_KEY POSTGRES_USERNAME POSTGRES_PASSWORD POSTGRES_DATABASE POSTGRES_ADMIN_PASSWORD; do
+            test -n "${!name}" || { echo "missing required secret: $name" >&2; exit 1; }
+          done
 
+          mkdir -p /tmp/welkin-artifact/foundation /tmp/welkin-artifact/infra /tmp/welkin-artifact/apps
+          cp -R /tmp/welkin-render/kyverno /tmp/welkin-render/strimzi /tmp/welkin-render/postgres /tmp/welkin-render/minio /tmp/welkin-artifact/foundation/
+          cp -R /tmp/welkin-render/openmeter /tmp/welkin-render/collector /tmp/welkin-render/archive /tmp/welkin-artifact/apps/
+          cp -R platform/infra/foundation/. /tmp/welkin-artifact/foundation/
+          cp -R platform/infra/resources/. /tmp/welkin-artifact/infra/
+
+          POSTGRES_VALUES=$(jq -n \
+            --arg username "$POSTGRES_USERNAME" \
+            --arg password "$POSTGRES_PASSWORD" \
+            --arg database "$POSTGRES_DATABASE" \
+            --arg postgresPassword "$POSTGRES_ADMIN_PASSWORD" \
+            '{auth:{username:$username,password:$password,database:$database,postgresPassword:$postgresPassword}}')
+          PGUSER_ENCODED=$(jq -rn --arg value "$POSTGRES_USERNAME" '$value|@uri')
+          PGPASSWORD_ENCODED=$(jq -rn --arg value "$POSTGRES_PASSWORD" '$value|@uri')
+          POSTGRES_HOST="${POSTGRES_HOST:-welkin-postgres}"
+          POSTGRES_PORT="${POSTGRES_PORT:-5432}"
+          POSTGRES_URL="postgres://${PGUSER_ENCODED}:${PGPASSWORD_ENCODED}@${POSTGRES_HOST}:${POSTGRES_PORT}/${POSTGRES_DATABASE}?sslmode=disable"
+          OPENMETER_VALUES=$(jq -n --arg url "$POSTGRES_URL" '{config:{postgres:{url:$url}}}')
+
+          emit_secret() {
+            name="$1"; namespace="$2"; shift 2
+            kubectl create secret generic "$name" -n "$namespace" "$@" --dry-run=client -o yaml
+            printf '\n---\n'
+          }
+          {
+            emit_secret welkin-openmeter-token "$WELKIN_NAMESPACE" --from-literal=OPENMETER_API_KEY="$OPENMETER_API_KEY"
+            emit_secret welkin-stripe "$ECONOMIC_NAMESPACE" --from-literal=STRIPE_API_KEY="$STRIPE_API_KEY"
+            emit_secret welkin-archive-s3 "$WELKIN_NAMESPACE" \
+              --from-literal=ARCHIVE_ACCESS_KEY_ID="$ARCHIVE_S3_ACCESS_KEY_ID" \
+              --from-literal=ARCHIVE_SECRET_ACCESS_KEY="$ARCHIVE_S3_SECRET_ACCESS_KEY"
+            emit_secret welkin-minio "$WELKIN_NAMESPACE" \
+              --from-literal=root-user="$ARCHIVE_S3_ACCESS_KEY_ID" \
+              --from-literal=root-password="$ARCHIVE_S3_SECRET_ACCESS_KEY"
+            emit_secret welkin-postgres-values "$ECONOMIC_NAMESPACE" --from-literal=values.yaml="$POSTGRES_VALUES"
+            emit_secret welkin-openmeter-values "$ECONOMIC_NAMESPACE" --from-literal=values.yaml="$OPENMETER_VALUES"
+          } > /tmp/welkin-secrets.yaml
+          sops --encrypt --age "$SOPS_AGE_RECIPIENT" /tmp/welkin-secrets.yaml > /tmp/welkin-artifact/foundation/welkin-secrets.yaml
+
+          for stage in foundation infra apps; do
+            (cd "/tmp/welkin-artifact/$stage" && kustomize create --autodetect --recursive)
+            kustomize build "/tmp/welkin-artifact/$stage" > "/tmp/welkin-$stage.yaml"
+          done
+
+          # Compare actual secret values, not environment-variable placeholders.
+          for secret in "$OPENMETER_API_KEY" "$STRIPE_API_KEY" "$ARCHIVE_S3_ACCESS_KEY_ID" "$ARCHIVE_S3_SECRET_ACCESS_KEY" "$POSTGRES_USERNAME" "$POSTGRES_PASSWORD" "$POSTGRES_ADMIN_PASSWORD"; do
+            if grep -R -F -- "$secret" /tmp/welkin-artifact --exclude='welkin-secrets.yaml'; then
+              echo "plaintext secret material found in artifact" >&2
+              exit 1
+            fi
+          done
 
       - name: Login to GHCR
-        run: echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io \
-          --username ${{ github.actor }} --password-stdin
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$GITHUB_TOKEN" | timoni registry login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
 
-      - name: Push artifact (Flux, captures immutable digest)
-        id: push
+      - name: Publish with Timoni and capture immutable digest
+        id: publish
         run: |
-          DIGEST_URL=$(flux push artifact "$ARTIFACT:$TAG" \
-            --path=/tmp/artifact \
-            --source="https://github.com/${{ github.repository }}" \
-            --revision="${{ github.ref_name }}@sha1:${{ github.sha }}" \
-            --output json | jq -r '.repository + "@" + .digest')
-          echo "digest_url=$DIGEST_URL" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          timoni artifact push "$ARTIFACT" \
+            --filepath=/tmp/welkin-artifact \
+            --tag="$TAG" \
+            --annotation="org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
+            --annotation="org.opencontainers.image.revision=${GITHUB_REF_NAME}@sha1:${GITHUB_SHA}" \
+            --annotation="org.opencontainers.image.version=${GITHUB_SHA}" \
+            --output=json > /tmp/welkin-push.json
+          PUSHED_DIGEST=$(jq -er '.digest' /tmp/welkin-push.json)
+          RESOLVED_DIGEST=$(timoni artifact digest "$ARTIFACT:$TAG" --output json | jq -er '.digest')
+          test "$PUSHED_DIGEST" = "$RESOLVED_DIGEST"
+          echo "digest=$PUSHED_DIGEST" >> "$GITHUB_OUTPUT"
+          echo "reference=${ARTIFACT#oci://}@$PUSHED_DIGEST" >> "$GITHUB_OUTPUT"
+          echo "Published $ARTIFACT@$PUSHED_DIGEST"
 
-      - name: Cosign sign (keyless, by digest)
-        run: cosign sign --yes "${{ steps.push.outputs.digest_url }}"
+      - name: Sign artifact by digest with GitHub OIDC
+        run: cosign sign --yes "${{ steps.publish.outputs.reference }}"
+
+      - name: Verify signature, digest and pulled contents
+        run: |
+          set -euo pipefail
+          timoni artifact pull "${ARTIFACT}@${{ steps.publish.outputs.digest }}" \
+            --verify=cosign \
+            --certificate-identity-regexp="^https://github.com/${GITHUB_REPOSITORY}/.github/workflows/build.yaml@refs/(heads/(main|genus)|tags/v.*)$" \
+            --certificate-oidc-issuer=https://token.actions.githubusercontent.com \
+            --output=/tmp/welkin-verified
+          diff -ru /tmp/welkin-artifact /tmp/welkin-verified
+          echo "### Welkin artifact" >> "$GITHUB_STEP_SUMMARY"
+          echo "\`${ARTIFACT#oci://}@${{ steps.publish.outputs.digest }}\`" >> "$GITHUB_STEP_SUMMARY"

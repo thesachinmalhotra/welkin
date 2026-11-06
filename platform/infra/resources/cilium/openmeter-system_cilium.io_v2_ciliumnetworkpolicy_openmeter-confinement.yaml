@@ -1,0 +1,26 @@
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: openmeter-confinement
+  namespace: openmeter-system
+spec:
+  egress:
+  - toEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: openmeter-system
+    toPorts:
+    - ports:
+      - port: "5432"
+        protocol: TCP
+    - ports:
+      - port: "9092"
+        protocol: TCP
+  endpointSelector: {}
+  ingress:
+  - fromEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: welkin-system
+    toPorts:
+    - ports:
+      - port: "8080"
+        protocol: TCP
