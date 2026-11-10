@@ -7,11 +7,11 @@ events to a Canonical CloudEvent and fans out via a Redpanda Connect broker to:
 - **OpenMeter API** — the Economic Plane (OpenMeter meters and invoices).
 - **`welkin_canonical` Kafka topic** — consumed by an independent Archive pipeline
   (`gates/gate-3/archive/archive.yaml`: `kafka` → `aws_s3` + `parquet_encode`) that
-  writes Parquet to MinIO (`welkin-archive` bucket).
+  writes Parquet to an operator-provided S3-compatible bucket.
 
 ```
 Producer --raw--> Collector --> fan_out --> OpenMeter API  (Economic)
-                            \--> welkin_canonical --> Archive --> MinIO Parquet
+                            \--> welkin_canonical --> Archive --> S3-compatible Parquet
 ```
 
 ## Why this is portable (the point of Gate 3)
@@ -21,10 +21,10 @@ Plane works identically for **self-hosted AND managed/SaaS OpenMeter**: only
 `OPENMETER_URL`/`OPENMETER_TOKEN` (Collector → OpenMeter) change. OpenMeter is treated
 as an untrusted SaaS sink we do not control.
 
-## Object storage is interchangeable (not coupled to MinIO)
-The Archive pipeline uses the upstream `aws_s3` output, which is S3-compatible. **MinIO
-is only the local-dev stand-in** (exactly like the OpenMeter quickstart is the local
-stand-in for OpenMeter). Point it at any store via env — no pipeline edit:
+## Object storage is provider-neutral
+The Archive pipeline uses Redpanda Connect's upstream `aws_s3` output. Welkin does not
+deploy, own, or select a production storage server. Operators provision an S3-compatible
+service and supply its endpoint, bucket, region, addressing mode, and scoped credentials:
 
 ```
 ARCHIVE_ENDPOINT=https://<account>.r2.cloudflarestorage.com   # or s3.amazonaws.com, etc.
@@ -35,9 +35,10 @@ ARCHIVE_ACCESS_KEY=...
 ARCHIVE_SECRET_KEY=...
 ```
 
-`force_path_style_urls` stays `true` for MinIO/R2; set `false` only for virtual-hosted
-AWS S3. The `archive` service in `docker-compose.yaml` passes these through, so `up -d`
-works locally (MinIO) and prod swaps stores by env alone.
+`force_path_style_urls` is a runtime value, not a product constant. Set it to `true` for
+providers/endpoints requiring path-style requests and `false` for virtual-hosted addressing.
+The local Compose stack uses Adobe S3Mock only as a disposable test fixture; it is not
+included in the Welkin release artifact and is not suitable for production.
 
 ## Environment (self-hosted vs managed — env only, no config edits)
 Every external dependency is parameterized. Copy `gates/gate-3/.env.example` to `.env`
@@ -47,11 +48,11 @@ and fill it; docker compose auto-loads it. The same config runs locally and in p
 |----------|-------------------|----------------|
 | `OPENMETER_URL` / `OPENMETER_TOKEN` | `http://openmeter:8888` / empty | `https://openmeter.cloud` / `om_xxx` |
 | `KAFKA_BROKERS` | `kafka:9092` | your broker(s) |
-| `ARCHIVE_ENDPOINT` / `ARCHIVE_BUCKET` | `http://minio:9000` / `welkin-archive` | R2 / S3 / GCS + bucket |
-| `ARCHIVE_ACCESS_KEY` / `ARCHIVE_SECRET_KEY` | `minioadmin` | real store creds |
+| `ARCHIVE_ENDPOINT` / `ARCHIVE_BUCKET` | `http://s3mock:9090` / `welkin-archive` | operator-selected S3-compatible endpoint + bucket |
+| `ARCHIVE_ACCESS_KEY` / `ARCHIVE_SECRET_KEY` | disposable test credentials | bucket-scoped provider credentials |
 
-The Collector and Archive pipelines read these via `${VAR:-default}`, so swapping a plane
-for a managed service is an env change, never a code or config change.
+The Archive pipeline reads the endpoint, bucket, region, addressing mode, and credentials
+from environment. Provider changes require configuration only, not a new pipeline or adapter.
 
 ## AGENTS.md rule 3 (planes share the event, not failure fate)
 The Collector fans the canonical event to the Economic API and the durable Kafka handoff.
@@ -61,16 +62,16 @@ durable Archive handoff; Kafka backpressure remains intentional when that handof
 
 ## Verification procedure (zero code — upstream CLIs only)
 ```bash
+set -a; . gates/gate-3/.env; set +a
 OPENMETER_REPO=../openmeter \
   docker compose -f gates/gate-3/docker-compose.yaml up -d
 sleep 15   # let kafka/openmeter become ready before topic creation
 docker compose -f gates/gate-3/docker-compose.yaml exec -e JMX_PORT= -e KAFKA_JMX_OPTS= kafka \
   kafka-topics --create --topic welkin_canonical --bootstrap-server kafka:9092 \
   --partitions 1 --replication-factor 1
-# create archive bucket BEFORE events flow (aws_s3 does not auto-create)
-# mc is run dockerized (no host install); MC_HOST_ env avoids alias persistence
-MC="docker run --rm --network host -e MC_HOST_local=http://minioadmin:minioadmin@localhost:9000 minio/mc"
-$MC mb -p local/welkin-archive
+# S3Mock creates the test bucket at startup; verify it before events flow.
+AWS_ACCESS_KEY_ID="$ARCHIVE_ACCESS_KEY" AWS_SECRET_ACCESS_KEY="$ARCHIVE_SECRET_KEY" \
+  aws s3api head-bucket --bucket welkin-archive --endpoint-url http://localhost:9090
 # seed via Collector (raw -> canonical)
 for i in $(seq 1 5); do
   curl -s -o /dev/null -w "%{http_code}\n" -X POST http://localhost:8080/api/v1/events \
@@ -84,17 +85,19 @@ curl -s -X POST http://localhost:48888/api/v1/meters -H 'content-type: applicati
   -d '{"key":"api_requests_duration","name":"API Duration","eventType":"request","valueProperty":"$.duration_ms","aggregation":"SUM"}'
 curl -s "http://localhost:48888/api/v1/meters/api_requests_total/query?from=2020-01-01T00:00:00Z&to=2030-01-01T00:00:00Z" | head -c 400
 # Archive proof (bucket created earlier)
-$MC ls local/welkin-archive/events/
+AWS_ACCESS_KEY_ID="$ARCHIVE_ACCESS_KEY" AWS_SECRET_ACCESS_KEY="$ARCHIVE_SECRET_KEY" \
+  aws s3api list-objects-v2 --bucket welkin-archive --prefix events/ --endpoint-url http://localhost:9090
 # Decoupling proof
 docker compose -f gates/gate-3/docker-compose.yaml stop archive
 curl -s -o /dev/null -X POST http://localhost:8080/api/v1/events -H 'content-type: application/json' \
   -d '{"customer":"cust-decouple","op":"GET","route":"/","duration_ms":9}'
 docker compose -f gates/gate-3/docker-compose.yaml start archive
-sleep 15; $MC ls local/welkin-archive/events/
+sleep 15; AWS_ACCESS_KEY_ID="$ARCHIVE_ACCESS_KEY" AWS_SECRET_ACCESS_KEY="$ARCHIVE_SECRET_KEY" \
+  aws s3api list-objects-v2 --bucket welkin-archive --prefix events/ --endpoint-url http://localhost:9090
 ```
 
 ## Evidence
-**STATUS: VERIFIED** (run `2026-08-29`, Docker Desktop 29.7.2 / Compose v5.4.0, WSL2).
+**Historical evidence:** the `2026-08-29` run used the previous local S3-compatible fixture. It does not certify the current S3Mock replacement or production-provider interoperability; rerun Gate 3 against the current fixture before claiming fresh parity.
 End-to-end procedure executed; all three planes proven:
 
 - **Economic plane (OpenMeter):** created meters `api_requests_total` (COUNT) and
@@ -103,7 +106,7 @@ End-to-end procedure executed; all three planes proven:
   - Note: 8 counted vs 5 seeded — 3 additional `request` events present in OpenMeter's
     store (likely OpenMeter-internal `request` events or a replay). Does not affect the
     proof; logged as an open question to confirm.
-- **Archive plane (Parquet in MinIO):** `mc ls` showed
+- **Archive plane (Parquet):** the object-store listing showed
   `events/1-1787993828281897112.parquet` (2.4 KiB) after seeding. S3-compatible store
   write + Parquet encode works.
 - **Decoupling (AGENTS.md rule 3):** stopped `archive`, seeded 1 event during the outage
@@ -129,11 +132,8 @@ Archive proceeded independently of Economic. After `openmeter` restart (healthy)
 both events delivered/counted, each exactly once. **Economic death does not stop Archive.**
 
 ### Runbook fixes discovered during this run (already applied above)
-1. `mc` is not on the host — run dockerized:
-   `docker run --rm --network host -e MC_HOST_local=http://minioadmin:minioadmin@localhost:9000 minio/mc …`
-   (On WSL with `credsStore: desktop.exe`, the first `minio/mc` pull may fail with
-   "error getting credentials"; work around with `DOCKER_CONFIG=/tmp/dockercfg docker pull minio/mc`,
-   after which the cached image runs without creds.)
+1. Use the AWS CLI with `--endpoint-url http://localhost:9090` for S3Mock inspection;
+   the fixture pre-creates the bucket and is disposable across restarts.
 2. The Kafka container sets `JMX_PORT: 9997`; a second `kafka-topics` process in the same
    container tries to bind it and aborts before creating the topic. Disable for the client:
    `exec -e JMX_PORT= -e KAFKA_JMX_OPTS= kafka kafka-topics …`.

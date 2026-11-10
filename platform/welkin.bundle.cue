@@ -1,8 +1,7 @@
 package main
 
-// Timoni module root for the Welkin platform. Lets `timoni bundle` compile
-// all value files (collector, openmeter, postgres, archive, minio, infra) as
-// one package so the bundle can reference them.
+// Timoni bundle root for the Welkin platform. Product configuration is
+// rendered through the pinned upstream Flux HelmRelease module.
 module: {
 	name:    "welkin"
 	version: "0.0.0"
@@ -12,18 +11,27 @@ module: {
 // Component versions, product semantics and defaults live here. Nothing in
 // this file is environment-specific or runtime-injectable.
 //
-// Environment configuration lives in platform/runtime/welkin.runtime.cue.
+// Environment configuration is injected by Flux postBuild substitution.
 
 product: {
 	charts: {
+			// Chart versions are product inputs. Immutable OCI chart digests are
+			// pinned by native Kustomize patches in platform/release/.
 		fluxModuleVersion: "2.9.4-0"
 		fluxModuleDigest:  "sha256:3b6e8f5d47ae49eea0d90c2d29924837a7fc16560bf03547f57b3254eb9518a6"
-		openmeterVersion:  "1.0.0-beta.232"
-		collectorVersion:  "1.0.0-beta.232"
-		postgresqlVersion: "16.1.2"
+			openmeterVersion:  "1.0.0-beta.236"
+		openmeterRepository: "oci://ghcr.io/openmeterio/helm-charts"
+		openmeterChartName: "openmeter"
+			collectorVersion:  "1.0.0-beta.236"
+		collectorRepository: "oci://ghcr.io/openmeterio/helm-charts"
+		collectorChartName: "benthos-collector"
 		// Substrate (infra) plane — portable, cloud-agnostic.
-		strimziVersion: "0.45.0"
-		kyvernoVersion: "3.4.0"
+			strimziVersion: "0.45.2"
+		strimziRepository: "oci://quay.io/strimzi-helm"
+		strimziChartName: "strimzi-kafka-operator"
+			kyvernoVersion: "3.9.2"
+		kyvernoRepository: "oci://ghcr.io/kyverno/charts"
+		kyvernoChartName: "kyverno"
 	}
 
 
@@ -42,38 +50,42 @@ product: {
 
 // Welkin Runtime — the environment API.
 // Answers exactly one question: "how does this Welkin release run HERE?"
-// Only non-secret environment-specific values live here: namespaces, service
-// endpoints, storage locations and topology. Secrets are supplied as SOPS-
-// encrypted Kubernetes Secrets and referenced through HelmRelease valuesFrom.
+// Stable topology is product configuration. External service endpoints are
+// Flux substitutions; credentials are supplied as Kubernetes Secrets outside
+// the signed product artifact.
 
 runtime: {
 	// Trust domains. OpenMeter is an untrusted tenant, confined to its own
 	// namespace; Welkin-owned control plane + data plane share welkin-system.
-	welkinNamespace:   *"welkin-system" | string @timoni(runtime:string:WELKIN_NAMESPACE)
-	economicNamespace: *"openmeter-system" | string @timoni(runtime:string:ECONOMIC_NAMESPACE)
+		welkinNamespace:   "welkin-system"
+		economicNamespace: "openmeter-system"
 
 	openmeter: {
-		url:   *"http://openmeter-api.\(economicNamespace).svc.cluster.local" | string @timoni(runtime:string:OPENMETER_URL)
+			url: "http://openmeter-api.openmeter-system.svc.cluster.local"
 	}
 
 
 	// Welkin-owned canonical event bus. Strimzi Kafka, Welkin-owned topic.
 	// OpenMeter has NO ACL to this topic (see the native Strimzi resources).
 	kafka: {
-		bootstrap:       *"welkin-kafka-kafka-bootstrap.\(welkinNamespace).svc.cluster.local:9093" | string @timoni(runtime:string:KAFKA_BOOTSTRAP)
-		topic:           *"welkin_canonical" | string @timoni(runtime:string:KAFKA_TOPIC)
+			bootstrap:        "welkin-kafka-kafka-bootstrap.welkin-system.svc.cluster.local:9093"
+			economicBootstrap: "welkin-kafka-kafka-bootstrap.welkin-system.svc.cluster.local:9094"
+			topic:            "welkin_canonical"
 		// Strimzi User Operator emits a Secret with the same name as the KafkaUser.
-		collectorSecret: *"welkin-collector-kafka" | string @timoni(runtime:string:KAFKA_COLLECTOR_SECRET)
-		archiveSecret:   *"welkin-archive-kafka" | string @timoni(runtime:string:KAFKA_ARCHIVE_SECRET)
+			collectorSecret: "welkin-collector-kafka"
+		economicSecret:  "welkin-economic-kafka"
+			archiveSecret:   "welkin-archive-kafka"
 	}
 
 	archive: {
-		endpoint:        *"http://minio.\(welkinNamespace).svc.cluster.local:9000" | string @timoni(runtime:string:ARCHIVE_S3_ENDPOINT)
-		bucket:          *"welkin-archive" | string @timoni(runtime:string:ARCHIVE_S3_BUCKET)
-		region:          *"us-east-1" | string @timoni(runtime:string:ARCHIVE_S3_REGION)
-		forcePathStyle:  *true | bool @timoni(runtime:string:ARCHIVE_S3_FORCE_PATH_STYLE)
-		// S3 creds are NOT inline here — they come from the SOPS-encrypted
-		// `welkin-archive-s3` Secret via envFrom, so they never render plaintext.
+			endpoint:       "${ARCHIVE_S3_ENDPOINT}"
+			bucket:         "${ARCHIVE_S3_BUCKET}"
+			region:         "${ARCHIVE_S3_REGION}"
+			forcePathStyle: true
+		}
+
+		clickhouse: {
+			address: "${CLICKHOUSE_ADDRESS}"
 	}
 }
 
@@ -92,10 +104,18 @@ meterCatalog: [{
   }
 }]
 
+openmeterKafkaConsumerConfig: {
+	brokers:          [runtime.kafka.economicBootstrap]
+	securityProtocol: "SASL_SSL"
+	saslMechanisms:   "SCRAM-SHA-512"
+	saslUsername:     "openmeter-kafka"
+	saslPassword:     ""
+}
+
 openmeterValues: {
-	repository: url: "oci://ghcr.io/openmeterio/helm-charts"
+	repository: url: product.charts.openmeterRepository
 	chart: {
-		name:    "openmeter"
+		name:    product.charts.openmeterChartName
 		version: product.charts.openmeterVersion
 	}
 	sync: {
@@ -103,23 +123,61 @@ openmeterValues: {
 		createNamespace: true
 		timeout:         15
 	}
-	helmValuesFrom: [{kind: "Secret", name: "welkin-openmeter-values", valuesKey: "values.yaml"}]
+		helmValuesFrom: [{kind: "ConfigMap", name: "welkin-openmeter-ca-values", valuesKey: "values.yaml"}]
 	helmValues: {
-		// Postgres is a separate HelmRelease in the economic namespace. The
-		// DSN is injected from the SOPS-encrypted values Secret above.
+			// OpenMeter's chart-bundled stateful dependencies are disabled.
+			// Welkin supplies Kafka; PostgreSQL and ClickHouse are external services.
+			kafka: {enabled: false}
+			clickhouse: {
+				enabled: false
+				operator: install: false
+			}
 		svix: {
 			enabled: false
 		}
 		redis: {
 			enabled: false
 		}
-		// postgresql is always disabled: the chart's mergeOverwrite would otherwise
-		// replace our sslmode=disable DSN with a TLS-requiring one.
 		postgresql: {
 			enabled: false
 		}
 		config: {
+				ingest: {
+					kafka: {
+						broker:           runtime.kafka.economicBootstrap
+						securityProtocol: "SASL_SSL"
+						saslMechanisms:   "SCRAM-SHA-512"
+						saslUsername:     "openmeter-kafka"
+						saslPassword:     ""
+					}
+				}
+				sink: {
+					kafka: openmeterKafkaConsumerConfig
+				}
+				balanceWorker: {
+					kafka: openmeterKafkaConsumerConfig
+				}
+				notification: {
+					consumer: {
+						kafka: openmeterKafkaConsumerConfig
+					}
+				}
+				billing: {
+					worker: {
+						kafka: openmeterKafkaConsumerConfig
+					}
+				}
+				aggregation: {
+					clickhouse: {
+						address:  runtime.clickhouse.address
+						tls:      true
+						database: "openmeter"
+						username: "welkin"
+						password: ""
+					}
+				}
 			postgres: {
+					url:         ""
 				autoMigrate: "migration"
 			}
 			meters: meterCatalog
@@ -127,30 +185,10 @@ openmeterValues: {
 	}
 }
 
-// Welkin-owned Postgres HelmRelease in OpenMeter's trust domain. Database
-// credentials are supplied by a separate SOPS-encrypted values Secret.
-postgresValues: {
-	repository: url: "oci://registry-1.docker.io/bitnamicharts"
-	chart: {
-		name:    "postgresql"
-		version: product.charts.postgresqlVersion
-	}
-	sync: {
-		targetNamespace: runtime.economicNamespace
-		createNamespace: true
-		timeout:         15
-	}
-	helmValuesFrom: [{kind: "Secret", name: "welkin-postgres-values", valuesKey: "values.yaml"}]
-	helmValues: {
-		fullnameOverride: "welkin-postgres"
-		image: repository: "bitnamilegacy/postgresql"
-	}
-}
-
 collectorValues: {
-	repository: url: "oci://ghcr.io/openmeterio/helm-charts"
+	repository: url: product.charts.collectorRepository
 	chart: {
-		name:    "benthos-collector"
+		name:    product.charts.collectorChartName
 		version: product.charts.collectorVersion
 	}
 	sync: {
@@ -162,10 +200,6 @@ collectorValues: {
 		// openmeter-collector.<namespace>.svc.
 		fullnameOverride: "openmeter-collector"
 		nameOverride: "openmeter-collector"
-
-		// Secrets (OpenMeter API key) arrive via the SOPS-encrypted Secret.
-		envFrom: [{secretRef: {name: "welkin-openmeter-token"}}]
-
 
 		// Expose the event input (container port "http" = 8080) as a Service.
 		service: {
@@ -181,13 +215,6 @@ collectorValues: {
 		// http-server preset only needs the Secret, not pod/list.
 		rbac: create: false
 
-		openmeter: {
-			url: runtime.openmeter.url
-			// API key is injected at runtime from the SOPS-encrypted
-			// `welkin-openmeter-token` Secret via envFrom (see helmValues.envFrom).
-			token: "${OPENMETER_API_KEY}"
-		}
-
 		// Mount the Strimzi TLS user Secret for the welkin_canonical producer.
 		volumes: [{
 			name:      "kafka-tls"
@@ -200,11 +227,11 @@ collectorValues: {
 		}]
 
 		// The chart treats `config` as all-or-nothing (config > configFile >
-		// preset), so input, validation, buffer and outputs are composed here,
+			// preset), so input, validation and output are composed here,
 		// following upstream's documented manual configuration shape.
 		//
 		// SYNC POLICY: This config mirrors the pinned upstream preset
-		// `http-server` from benthos-collector chart v1.0.0-beta.232.
+			// `http-server` from benthos-collector chart v1.0.0-beta.236.
 		// Check upstream release notes on every chart version bump.
 		config: {
 			logger: {
@@ -299,104 +326,47 @@ collectorValues: {
 							meta http_status_code = "204"
 							"""
 					},
-					{
-						sync_response: {}
-					},
 				]
 			}
 
-			buffer: {
-				sqlite: {
-					path: "./buffer.db"
-					post_processors: [{
-						label: "buffer_split_batch"
-						split: {size: 100}
+			// Kafka is the only durable acceptance boundary. The sync response
+			// is a protocol reply, not a second processing plane.
+			output: {
+				broker: {
+					pattern: "fan_out"
+					outputs: [{
+						redpanda: {
+							seed_brokers: [runtime.kafka.bootstrap]
+							topic: runtime.kafka.topic
+							idempotent_write: true
+							allow_auto_topic_creation: false
+							tls: {
+								enabled: true
+								root_cas_file: "/etc/kafka/tls/ca.crt"
+									client_certs: [{
+										cert_file: "/etc/kafka/tls/user.crt"
+										key_file: "/etc/kafka/tls/user.key"
+									}]
+							}
+								acks: "all"
+							metadata_max_age: "1m"
+							batching: {
+								count: 100
+								period: "1s"
+								processors: [{
+									metric: {
+										type: "counter"
+										name: "welkin_canonical_events_produced"
+										value: "1"
+									}
+								}]
+							}
+						}
+					}, {
+						sync_response: {}
 					}]
 				}
 			}
-
-			// Fan-out to both planes. No drop_on — Kafka failure backpressures
-			// the collector and retries; the record stays buffered until the
-			// archive handoff is durable. OpenMeter may process the current
-			// message, but subsequent ingestion stalls until Kafka recovers.
-			output: {
-				label: "collector"
-				broker: {
-					pattern: "fan_out"
-					outputs: [
-						{
-							label: "openmeter"
-							drop_on: {
-								error:          false
-								error_patterns: ["Bad Request"]
-								output: {
-									http_client: {
-										url:  "\(runtime.openmeter.url)/api/v1/events"
-										verb: "POST"
-										headers: {
-											// Bearer token injected from the `welkin-openmeter-token`
-											// Secret via envFrom. Default keeps local gates running.
-											Authorization: "Bearer ${OPENMETER_API_KEY}"
-											"Content-Type": "application/json"
-										}
-										timeout:            "30s"
-										retry_period:       "15s"
-										retries:            3
-										max_retry_backoff:  "1m"
-										max_in_flight:      64
-										batch_as_multipart: false
-										drop_on: ["400"]
-										batching: {
-											count:  100
-											period: "1s"
-											processors: [{
-												metric: {
-													type:  "counter"
-													name:  "openmeter_events_sent"
-													value: "1"
-												}
-											}, {
-												archive: {format: "json_array"}
-											}]
-										}
-										dump_request_log_level: "DEBUG"
-									}
-								}
-							}
-						},
-						{
-							label: "welkin_canonical"
-							// DECISION B — Archive plane consumes welkin_canonical
-							// (Strimzi, welkin-system). OpenMeter has NO ACL to this
-							// topic. TLS client cert issued by Strimzi User Operator,
-							// mounted at /etc/kafka/tls.
-							kafka_franz: {
-								seed_brokers: [runtime.kafka.bootstrap]
-								topic:        runtime.kafka.topic
-								tls: {
-									enabled:          true
-									root_cas_file:    "/etc/kafka/tls/ca.crt"
-									client_certs_file: "/etc/kafka/tls/user.crt"
-									client_key_file:   "/etc/kafka/tls/user.key"
-								}
-								metadata_max_age: "1m"
-								batching: {
-									count:  100
-									period: "1s"
-									processors: [{
-										metric: {
-											type:  "counter"
-											name:  "welkin_canonical_events_produced"
-											value: "1"
-										}
-									}]
-								}
-							}
-						},
-					]
-				}
-			}
-
 			metrics: {
 				prometheus: {
 					add_process_metrics: true
@@ -406,16 +376,79 @@ collectorValues: {
 	}
 }
 
-// DECISION B — Archive plane is a SEPARATE process from the Collector.
-// It is the only consumer of welkin_canonical (Welkin-owned Strimzi topic) and
-// the only writer to the archive bucket. OpenMeter never touches either.
-// Plane independence: Collector/OpenMeter failures cannot block Archive and
-// vice-versa: Archive is decoupled after Kafka durable handoff; the Collector
-// fan_out has no drop_on on the Kafka branch, so Kafka unavailability backpressures ingestion.
-archiveValues: {
-	repository: url: "oci://ghcr.io/openmeterio/helm-charts"
+// Independent consumers share only the durable canonical topic. OpenMeter
+// retains ownership of economic semantics; Connect only transports events.
+economicValues: {
+	repository: url: product.charts.collectorRepository
 	chart: {
-		name:    "benthos-collector"
+		name:    product.charts.collectorChartName
+		version: product.charts.collectorVersion
+	}
+	sync: {
+		targetNamespace: runtime.welkinNamespace
+		createNamespace: true
+	}
+	helmValues: {
+		fullnameOverride: "welkin-economic"
+		nameOverride: "welkin-economic"
+		service: enabled: false
+		rbac: create: false
+		envFrom: [{secretRef: {name: "welkin-openmeter-token"}}]
+		volumes: [{
+			name:      "kafka-tls"
+			secret: {secretName: runtime.kafka.economicSecret}
+		}]
+		volumeMounts: [{
+			name:      "kafka-tls"
+			mountPath: "/etc/kafka/tls"
+			readOnly: true
+		}]
+		config: {
+			logger: {
+				level:  "${LOG_LEVEL:DEBUG}"
+				format: "${LOG_FORMAT:json}"
+				static_fields: {service: "welkin-economic"}
+			}
+			shutdown_timeout: "10s"
+			input: {
+								redpanda: {
+					seed_brokers: [runtime.kafka.bootstrap]
+					topics:       [runtime.kafka.topic]
+						consumer_group: "welkin-economic"
+					// First install assumes an empty canonical topic; live cutovers
+					// must seed this group's offset at the cutover boundary.
+						start_offset:   "earliest"
+						session_timeout: "60s"
+						heartbeat_interval: "3s"
+						rebalance_timeout: "60s"
+					tls: {
+						enabled:           true
+						root_cas_file:     "/etc/kafka/tls/ca.crt"
+							client_certs: [{
+								cert_file: "/etc/kafka/tls/user.crt"
+								key_file: "/etc/kafka/tls/user.key"
+							}]
+					}
+				}
+			}
+			output: {
+				openmeter: {
+					url:   runtime.openmeter.url
+					token: "${OPENMETER_API_KEY}"
+					max_in_flight: 10
+					batching: {count: 100, period: "1s"}
+				}
+			}
+			metrics: {prometheus: {add_process_metrics: true}}
+		}
+	}
+}
+
+// Archive is a separate consumer group and retains its own retry/offset fate.
+archiveValues: {
+	repository: url: product.charts.collectorRepository
+	chart: {
+		name:    product.charts.collectorChartName
 		version: product.charts.collectorVersion
 	}
 	sync: {
@@ -426,7 +459,7 @@ archiveValues: {
 		fullnameOverride: "welkin-archive"
 		nameOverride: "welkin-archive"
 
-		// S3 creds arrive via the SOPS-encrypted Secret.
+			// S3 credentials are supplied by a runtime Secret, outside the artifact.
 		envFrom: [{secretRef: {name: "welkin-archive-s3"}}]
 
 
@@ -457,27 +490,21 @@ archiveValues: {
 			http: {enabled: false}
 
 			input: {
-				kafka_franz: {
+							redpanda: {
 					seed_brokers: [runtime.kafka.bootstrap]
 					topics:       [runtime.kafka.topic]
-					group_id:     "welkin-archive"
+						consumer_group: "welkin-archive"
+						start_offset:   "earliest"
+						session_timeout: "60s"
+						heartbeat_interval: "3s"
+						rebalance_timeout: "60s"
 					tls: {
 						enabled:           true
 						root_cas_file:     "/etc/kafka/tls/ca.crt"
-						client_certs_file: "/etc/kafka/tls/user.crt"
-						client_key_file:   "/etc/kafka/tls/user.key"
-					}
-					consumer_group: {
-						// T5 uses one in-flight record per partition so a storage failure cannot
-						// advance a later offset ahead of the failed archive write.
-						checkpoint_limit:      1
-						session_timeout:       "60s"
-						heartbeat_interval:    "3s"
-						rebalance_timeout:     "60s"
-					}
-					batching: {
-						count:  100
-						period: "1s"
+							client_certs: [{
+								cert_file: "/etc/kafka/tls/user.crt"
+								key_file: "/etc/kafka/tls/user.key"
+							}]
 					}
 				}
 				processors: [
@@ -503,8 +530,8 @@ archiveValues: {
 					region:                runtime.archive.region
 					credentials: {
 						// Injected from the `welkin-archive-s3` Secret via envFrom.
-						id:     "${ARCHIVE_ACCESS_KEY_ID:-minio}"
-						secret: "${ARCHIVE_SECRET_ACCESS_KEY:-minio123}"
+							id:     "${ARCHIVE_ACCESS_KEY_ID}"
+							secret: "${ARCHIVE_SECRET_ACCESS_KEY}"
 					}
 					max_in_flight: 1
 					batching: {
@@ -538,33 +565,6 @@ archiveValues: {
 	}
 }
 
-minioValues: {
-  repository: url: "oci://registry-1.docker.io/bitnamicharts"
-  chart: {
-    name:    "minio"
-    version: "14.7.0"
-  }
-	sync: {
-		targetNamespace: runtime.welkinNamespace
-		createNamespace: true
-		timeout:         15
-	}
-  helmValues: {
-    image: {
-      repository: "bitnamilegacy/minio"
-    }
-    clientImage: {
-      repository: "bitnamilegacy/minio-client"
-    }
-    // MinIO root creds come from the SOPS-encrypted `welkin-minio` Secret
-    // (generated at build time), not inline.
-    auth: {
-      existingSecret: "welkin-minio"
-    }
-    defaultBuckets: runtime.archive.bucket
-  }
-}
-
 // Kyverno — policy-as-code admission controller (YAML-native, no Rego).
 // Enforces the "enemy" guardrails as reviewable, GitOps-synced policy:
 //   - workload-scoped default-deny is enforced by Cilium
@@ -574,9 +574,9 @@ minioValues: {
 //     escalation to read Welkin secrets)
 //   - verify image signatures (cosign) — Audit first, then Enforce
 kyvernoValues: {
-	repository: url: "https://kyverno.github.io/kyverno/"
+	repository: url: product.charts.kyvernoRepository
 	chart: {
-		name:    "kyverno"
+		name:    product.charts.kyvernoChartName
 		version: product.charts.kyvernoVersion
 	}
 	sync: {
@@ -586,13 +586,12 @@ kyvernoValues: {
 	}
 }
 
-// Strimzi — Apache Kafka on Kubernetes, Welkin-owned. Hosts welkin_canonical
-// (the canonical event bus). Portable: runs on any K8s; a cloud-locked
-// deployment can swap in managed Kafka via the same KafkaTopic/KafkaUser CRs.
+// Strimzi — Apache Kafka on Kubernetes, Welkin-owned. Hosts the canonical
+// archive topic and the separately ACL-scoped OpenMeter internal topics.
 strimziValues: {
-	repository: url: "oci://quay.io/strimzi-helm/strimzi-kafka-operator"
+	repository: url: product.charts.strimziRepository
 	chart: {
-		name:    "strimzi-kafka-operator"
+		name:    product.charts.strimziChartName
 		version: product.charts.strimziVersion
 	}
 	sync: {
@@ -602,19 +601,20 @@ strimziValues: {
 	}
 }
 
-// Welkin platform bundle. Renders to Flux HelmReleases via the
-// flux-helm-release Timoni module; CI pushes the rendered manifests + the
-// complete Welkin desired state from the Timoni infra module as part of the cosign-signed OCI artifact that
-// Flux reconciles (NO `timoni bundle apply`).
+// Welkin platform bundle. Renders Flux HelmReleases through the pinned
+// upstream module. Native Kubernetes resources are composed by Kustomize.
+// CI publishes the complete, secret-free release tree as a signed OCI artifact.
 //
 // Trust domains:
-//   welkin-system    — collector, archive, minio, strimzi (Welkin-owned)
-//   openmeter-system — openmeter, postgres (untrusted economic tenant)
+//   welkin-system    — collector, archive, Strimzi (Welkin-owned)
+//   openmeter-system — OpenMeter (untrusted economic tenant)
 //   kube-system      — Cilium bootstrap (CNI)
 //   kyverno          — kyverno (policy)
+// External dependencies: PostgreSQL, ClickHouse and S3-compatible object storage.
 //
-// Bootstrap order: Cilium (CNI) -> Flux -> kyverno (policy) -> strimzi (kafka) ->
-// postgres -> openmeter -> collector -> archive -> minio.
+// Bootstrap order: Cilium (CNI) -> Flux -> Kyverno -> Strimzi/Kafka ->
+// OpenMeter -> Collector -> Archive. External stateful services are provisioned
+// independently and supplied through runtime configuration and Secrets.
 
 bundle: {
 	apiVersion: "v1alpha1"
@@ -641,16 +641,6 @@ bundle: {
 			values:    strimziValues
 		}
 
-		postgres: {
-			module: {
-				url:     "oci://ghcr.io/stefanprodan/modules/flux-helm-release"
-				version: product.charts.fluxModuleVersion
-				digest:  product.charts.fluxModuleDigest
-			}
-			namespace: runtime.economicNamespace
-			values:    postgresValues
-		}
-
 		openmeter: {
 			module: {
 				url:     "oci://ghcr.io/stefanprodan/modules/flux-helm-release"
@@ -658,9 +648,9 @@ bundle: {
 				digest:  product.charts.fluxModuleDigest
 			}
 			namespace: runtime.economicNamespace
-			values: openmeterValues & {
-				dependsOn: [{name: "postgres"}]
-			}
+				values: openmeterValues & {
+					dependsOn: [{name: "strimzi", namespace: runtime.welkinNamespace}]
+				}
 		}
 
 		collector: {
@@ -670,9 +660,21 @@ bundle: {
 				digest:  product.charts.fluxModuleDigest
 			}
 			namespace: runtime.welkinNamespace
-			values: collectorValues & {
-				dependsOn: [{name: "openmeter", namespace: runtime.economicNamespace}, {name: "strimzi"}]
+				values: collectorValues & {
+					dependsOn: [{name: "strimzi", namespace: runtime.welkinNamespace}]
+				}
 			}
+
+			economic: {
+				module: {
+					url:     "oci://ghcr.io/stefanprodan/modules/flux-helm-release"
+					version: product.charts.fluxModuleVersion
+					digest:  product.charts.fluxModuleDigest
+				}
+				namespace: runtime.welkinNamespace
+				values: economicValues & {
+					dependsOn: [{name: "openmeter", namespace: runtime.economicNamespace}, {name: "strimzi", namespace: runtime.welkinNamespace}]
+				}
 		}
 
 		archive: {
@@ -682,19 +684,9 @@ bundle: {
 				digest:  product.charts.fluxModuleDigest
 			}
 			namespace: runtime.welkinNamespace
-			values: archiveValues & {
-				dependsOn: [{name: "strimzi"}, {name: "minio"}]
-			}
-		}
-
-		minio: {
-			module: {
-				url:     "oci://ghcr.io/stefanprodan/modules/flux-helm-release"
-				version: product.charts.fluxModuleVersion
-				digest:  product.charts.fluxModuleDigest
-			}
-			namespace: runtime.welkinNamespace
-			values:    minioValues
+				values: archiveValues & {
+					dependsOn: [{name: "strimzi", namespace: runtime.welkinNamespace}]
+				}
 		}
 
 	}

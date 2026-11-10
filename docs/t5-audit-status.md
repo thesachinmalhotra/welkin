@@ -23,7 +23,7 @@ Default rule: if a line cannot be justified as Welkin-specific, presume it unnec
 | W2 | 5 | OpenMeter core deployment | NOT STARTED |
 | W2 | 6 | OpenMeter/Benthos Collector | NOT STARTED |
 | W2 | 7 | Archive consumer / Kafka -> Parquet | NOT STARTED |
-| W2 | 8 | MinIO/Object Storage | NOT STARTED |
+| W2 | 8 | S3-compatible object-storage integration | NOT STARTED |
 | W3 | 9 | Flux bootstrap/reconciliation | NOT STARTED |
 | W3 | 10 | Kyverno/admission | NOT STARTED |
 | W3 | 11 | T5 CI workflow | NOT STARTED |
@@ -74,7 +74,7 @@ No implementation change was made during the audit.
 
 The fundamental policy model is native Cilium L3/L4 identity-based enforcement: endpoint selection plus fromEndpoints/toEndpoints, with stateful reply handling.
 
-Welkin currently has a baseline CiliumClusterwideNetworkPolicy for DNS, Kubernetes API, and health/host egress; a CiliumClusterwideNetworkPolicy implementing default deny; and workload-specific L3/L4 policies for OpenMeter, Kafka, MinIO, Collector, and Archive paths.
+Welkin currently has a baseline CiliumClusterwideNetworkPolicy for DNS, Kubernetes API, and health/host egress; a CiliumClusterwideNetworkPolicy implementing default deny; and workload-specific L3/L4 policies for OpenMeter, Kafka, Collector, and Archive paths.
 
 The default-deny mechanism itself is correct and should remain.
 
@@ -82,7 +82,7 @@ Finding: the namespace-wide default-deny selector was narrowed during T5 to welk
 
 The comment claiming that platform control-plane namespaces remain outside the policy is only partially accurate: other namespaces are excluded, but control-plane/operator pods inside the selected namespaces are not.
 
-Destination-side policies such as Kafka and MinIO ingress are UNRESOLVED / KEEP PENDING OWNER AUDIT. Their necessity cannot be judged correctly until the owning upstream controllers are audited. W1-04 specifically determines whether Strimzi already owns the relevant Kafka listener policy.
+Destination-side policies such as Kafka ingress are UNRESOLVED / KEEP PENDING OWNER AUDIT. Their necessity cannot be judged correctly until the owning upstream controllers are audited. W1-04 specifically determines whether Strimzi already owns the relevant Kafka listener policy.
 
 No implementation change was made during the audit.
 

@@ -4,9 +4,9 @@
 
 **Goal:** Make the Welkin Collector the single, OpenMeter-agnostic artifact that canonicalizes raw producer events and fans out to (a) the OpenMeter API (Economic Plane) and (b) our own Kafka topic consumed by an independent Archive Plane — portable to self-hosted and managed/SaaS OpenMeter alike.
 
-**Architecture:** Producer → Collector (OpenMeter's `benthos-collector`) canonicalizes raw JSON to a Canonical CloudEvent (our only Welkin-owned mapping) and fans out via a Redpanda Connect broker: `openmeter` output (uniform API, works for any OpenMeter via `OPENMETER_URL`/`OPENMETER_TOKEN`) and a `kafka` output to topic `welkin_canonical`. A separate Redpanda Connect pipeline consumes `welkin_canonical` → `aws_s3` (MinIO) + `parquet_encode`. OpenMeter is an untrusted SaaS sink we do not control; the Archive Plane never reads OpenMeter internals, so it works under managed OpenMeter.
+**Architecture:** Producer → Collector (OpenMeter's `benthos-collector`) canonicalizes raw JSON to a Canonical CloudEvent (our only Welkin-owned mapping) and fans out via a Redpanda Connect broker: `openmeter` output (uniform API, works for any OpenMeter via `OPENMETER_URL`/`OPENMETER_TOKEN`) and a `kafka` output to topic `welkin_canonical`. A separate Redpanda Connect pipeline consumes `welkin_canonical` → provider-neutral `aws_s3` + `parquet_encode`. OpenMeter is an untrusted SaaS sink we do not control; the Archive Plane never reads OpenMeter internals, so it works under managed OpenMeter.
 
-**Tech Stack:** Redpanda Connect / `ghcr.io/openmeterio/benthos-collector`, OpenMeter (self-hosted quickstart for local test, cloud API for prod), Kafka (from OpenMeter quickstart), MinIO (S3-compatible), `mc` CLI, `curl` (upstream API calls only — no authored code).
+**Tech Stack:** Redpanda Connect / `ghcr.io/openmeterio/benthos-collector`, OpenMeter (self-hosted quickstart for local test, cloud API for prod), Kafka (from OpenMeter quickstart), S3-compatible object storage, AWS CLI, `curl` (upstream API calls only — no authored code).
 
 ## Global Constraints
 
@@ -77,7 +77,7 @@ git commit -m "feat(collector): fan out canonical events to OpenMeter API and we
 
 **Interfaces:**
 - Consumes: Kafka topic `welkin_canonical` (published by Collector, Task 1).
-- Produces: Parquet objects in MinIO bucket `welkin-archive` (verified in Task 5).
+- Produces: Parquet objects in the configured S3-compatible bucket `welkin-archive` (verified in Task 5).
 
 - [ ] **Step 1: Change the consumed topic**
 
@@ -109,7 +109,7 @@ git commit -m "fix(archive): consume welkin_canonical published by Collector (po
 
 **Interfaces:**
 - Consumes: `gate-2/docker-compose.yaml` (which `include`s the OpenMeter quickstart + defines the Collector service).
-- Produces: a single `up -d` that brings up Collector + OpenMeter (test sink) + Kafka + MinIO + Archive.
+- Produces: a single `up -d` that brings up Collector + OpenMeter (test sink) + Kafka + S3Mock test fixture + Archive.
 
 - [ ] **Step 1: Point the include at Gate 2 (Collector + quickstart) instead of the quickstart alone**
 
@@ -164,7 +164,7 @@ Expected: no `verify.py`, `seeder.yaml`, `config.yaml`, `run.py`, `.evidence.jso
 
 **Interfaces:**
 - Consumes: running stack from Task 3.
-- Produces: evidence that (a) OpenMeter meters the Collector's events (Economic Plane) and (b) Parquet lands in MinIO from `welkin_canonical` (Archive Plane), plus decoupling proof.
+- Produces: evidence that (a) OpenMeter meters the Collector's events (Economic Plane) and (b) Parquet lands in the configured object store from `welkin_canonical` (Archive Plane), plus decoupling proof.
 
 - [ ] **Step 1: Bring up the stack**
 
@@ -202,15 +202,14 @@ curl -s "http://localhost:48888/api/v1/meters/api_requests_total/query?from=2020
 ```
 Expected: JSON containing a `value` > 0 (OpenMeter aggregated the Collector's events).
 
-- [ ] **Step 5: Archive proof — Parquet in MinIO from our topic**
+- [ ] **Step 5: Archive proof — Parquet in the configured S3-compatible bucket**
 
-`aws_s3` does NOT auto-create buckets; create it first:
+`aws_s3` does NOT auto-create buckets; the local S3Mock fixture pre-creates the test bucket:
 ```bash
-mc alias set local http://localhost:9000 minioadmin minioadmin
-mc mb -p local/welkin-archive
-mc ls local/welkin-archive/events/
+aws s3api head-bucket --bucket welkin-archive --endpoint-url http://localhost:9090
+aws s3api list-objects-v2 --bucket welkin-archive --prefix events/ --endpoint-url http://localhost:9090
 ```
-Expected: one or more `events/*.parquet` objects (Collector fan-out → Kafka → Archive → MinIO).
+Expected: one or more `events/*.parquet` objects (Collector fan-out → Kafka → Archive → object storage).
 
 - [ ] **Step 6: Decoupling proof (rule 3)**
 

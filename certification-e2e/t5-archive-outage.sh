@@ -73,18 +73,18 @@ stop_collector_port_forward(){
   fi
 }
 
-minio_up(){
+s3mock_up(){
   local desired ready endpoints
-  desired=$(kubectl get deployment/minio -n "$NS_WELKIN" -o jsonpath='{.spec.replicas}') || return 2
-  ready=$(kubectl get deployment/minio -n "$NS_WELKIN" -o jsonpath='{.status.readyReplicas}') || return 2
-  endpoints=$(kubectl get endpointslice -n "$NS_WELKIN" -l kubernetes.io/service-name=minio -o jsonpath='{.items[*].endpoints[*].addresses[*]}') || return 2
+  desired=$(kubectl get deployment/s3mock -n "$NS_WELKIN" -o jsonpath='{.spec.replicas}') || return 2
+  ready=$(kubectl get deployment/s3mock -n "$NS_WELKIN" -o jsonpath='{.status.readyReplicas}') || return 2
+  endpoints=$(kubectl get endpointslice -n "$NS_WELKIN" -l kubernetes.io/service-name=s3mock -o jsonpath='{.items[*].endpoints[*].addresses[*]}') || return 2
   [[ "$desired" =~ ^[1-9][0-9]*$ ]] && [[ "$ready" == "$desired" ]] && [[ -n "$endpoints" ]]
 }
 
-minio_down(){
+s3mock_down(){
   local desired endpoints
-  desired=$(kubectl get deployment/minio -n "$NS_WELKIN" -o jsonpath='{.spec.replicas}') || return 2
-  endpoints=$(kubectl get endpointslice -n "$NS_WELKIN" -l kubernetes.io/service-name=minio -o jsonpath='{.items[*].endpoints[*].addresses[*]}') || return 2
+  desired=$(kubectl get deployment/s3mock -n "$NS_WELKIN" -o jsonpath='{.spec.replicas}') || return 2
+  endpoints=$(kubectl get endpointslice -n "$NS_WELKIN" -l kubernetes.io/service-name=s3mock -o jsonpath='{.items[*].endpoints[*].addresses[*]}') || return 2
   [[ "$desired" == "0" ]] && [[ -z "$endpoints" ]]
 }
 
@@ -98,37 +98,24 @@ caught_up(){
   x=$(kafka_archive_group_lag) && [[ "$x" -eq 0 ]]
 }
 
-MINIO_REPLICAS=$(kubectl get deployment/minio -n "$NS_WELKIN" -o jsonpath='{.spec.replicas}')
-[[ "$MINIO_REPLICAS" =~ ^[1-9][0-9]*$ ]] || {
-  unverified "MinIO replica count is not positive"
+S3MOCK_REPLICAS=$(kubectl get deployment/s3mock -n "$NS_WELKIN" -o jsonpath='{.spec.replicas}')
+[[ "$S3MOCK_REPLICAS" =~ ^[1-9][0-9]*$ ]] || {
+  unverified "S3Mock replica count is not positive"
   exit 2
 }
-MINIO_OUTAGE_ACTIVE=0
-MINIO_HR_SUSPENDED=0
+S3MOCK_OUTAGE_ACTIVE=0
 
-restore_minio(){
+restore_s3mock(){
   local result=0
-  if [[ "$MINIO_OUTAGE_ACTIVE" -eq 1 ]]; then
-    kubectl scale deployment/minio -n "$NS_WELKIN" \
-      --current-replicas=0 --replicas="$MINIO_REPLICAS" >/dev/null || result=1
-    if [[ "$result" -eq 0 ]] && ! wait_until 90 minio_up; then
+  if [[ "$S3MOCK_OUTAGE_ACTIVE" -eq 1 ]]; then
+    kubectl scale deployment/s3mock -n "$NS_WELKIN" \
+      --current-replicas=0 --replicas="$S3MOCK_REPLICAS" >/dev/null || result=1
+    if [[ "$result" -eq 0 ]] && ! wait_until 90 s3mock_up; then
       result=1
     fi
-  fi
-  # Always release the test-only HelmRelease suspension, even if scaling or
-  # health recovery failed, so cleanup cannot strand the desired state paused.
-  if [[ "$MINIO_HR_SUSPENDED" -eq 1 ]]; then
-    kubectl patch helmrelease/minio -n "$NS_WELKIN" --type=merge -p '{"spec":{"suspend":false}}' >/dev/null || result=1
-    if [[ "$result" -eq 0 ]] && ! kubectl wait --for=condition=Ready helmrelease/minio -n "$NS_WELKIN" --timeout=120s; then
-      result=1
-    fi
-    if [[ "$result" -eq 0 ]] && ! wait_until 30 minio_up; then
-      result=1
-    fi
-    MINIO_HR_SUSPENDED=0
   fi
   if [[ "$result" -eq 0 ]]; then
-    MINIO_OUTAGE_ACTIVE=0
+    S3MOCK_OUTAGE_ACTIVE=0
   fi
   return "$result"
 }
@@ -136,7 +123,7 @@ restore_minio(){
 cleanup(){
   local status=$?
   trap - EXIT
-  if ! restore_minio; then
+  if ! restore_s3mock; then
     echo "FAIL: Object Storage cleanup did not complete" >&2
     [[ "$status" -eq 0 ]] && status=1
   fi
@@ -145,7 +132,7 @@ cleanup(){
 }
 trap cleanup EXIT
 
-minio_up || { unverified "Object Storage is not healthy"; exit 2; }
+s3mock_up || { unverified "S3Mock test fixture is not healthy"; exit 2; }
 start_collector_port_forward || { unverified "Collector port-forward unavailable"; exit 2; }
 kafka_archive_group_lag >/dev/null || {
   unverified "T4 consumer-group probe unavailable"
@@ -182,20 +169,18 @@ BASELINE_LAG=$(kafka_archive_group_lag) || {
 pass "baseline event reached Kafka and Economic plane with Archive caught up"
 
 STORAGE_OUTAGE_STARTED_AT=$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)
-kubectl patch helmrelease/minio -n "$NS_WELKIN" --type=merge -p '{"spec":{"suspend":true}}' >/dev/null
-MINIO_HR_SUSPENDED=1
-kubectl scale deployment/minio -n "$NS_WELKIN" \
-  --current-replicas="$MINIO_REPLICAS" --replicas=0 >/dev/null
-MINIO_OUTAGE_ACTIVE=1
-wait_until 30 minio_down || {
+kubectl scale deployment/s3mock -n "$NS_WELKIN" \
+  --current-replicas="$S3MOCK_REPLICAS" --replicas=0 >/dev/null
+S3MOCK_OUTAGE_ACTIVE=1
+wait_until 30 s3mock_down || {
   fail "storage outage not established"
   exit 1
 }
 
 OUTAGE_STORAGE_CONFIRMED_AT=$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)
-OUTAGE_MINIO_REPLICAS=$(kubectl get deployment/minio -n "$NS_WELKIN" -o jsonpath='{.spec.replicas}')
-[[ "$OUTAGE_MINIO_REPLICAS" == "0" ]] || {
-  fail "MinIO Deployment replica count was not zero at outage confirmation"
+OUTAGE_S3MOCK_REPLICAS=$(kubectl get deployment/s3mock -n "$NS_WELKIN" -o jsonpath='{.spec.replicas}')
+[[ "$OUTAGE_S3MOCK_REPLICAS" == "0" ]] || {
+  fail "S3Mock Deployment replica count was not zero at outage confirmation"
   exit 1
 }
 pass "Object Storage unavailable with Deployment replicas=0"
@@ -234,7 +219,7 @@ wait_until 60 openmeter_has_event "$EVENT_ID_OUTAGE" || {
 }
 pass "Kafka retained event, Archive lagged, Economic plane stayed functional"
 
-restore_minio || { fail "Object Storage did not recover"; exit 1; }
+restore_s3mock || { fail "Object Storage test fixture did not recover"; exit 1; }
 STORAGE_RECOVERED_AT=$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)
 
 wait_until 180 archive_has_event "$EVENT_ID_OUTAGE" || {
@@ -274,7 +259,7 @@ export RUN_STARTED_AT BASELINE_EVENT_ID BASELINE_POSTED_AT \
   STORAGE_OUTAGE_STARTED_AT OUTAGE_STORAGE_CONFIRMED_AT \
   OUTAGE_EVENT_POST_ATTEMPTED_AT OUTAGE_EVENT_ACCEPTED_AT \
   STORAGE_RECOVERED_AT ARCHIVED_AT EVENT_ID_OUTAGE \
-  LAG_DURING LAG_AFTER BASELINE_LAG MINIO_REPLICAS OUTAGE_MINIO_REPLICAS \
+  LAG_DURING LAG_AFTER BASELINE_LAG S3MOCK_REPLICAS OUTAGE_S3MOCK_REPLICAS \
   TEMPORAL_STORAGE_BEFORE_ACCEPTANCE TEMPORAL_RECOVERY_BEFORE_ARCHIVE \
   OUTAGE_EVENT_NOT_PERSISTED_DURING_OUTAGE END_TO_END_CORRELATED \
   ARCHIVE_LAG_POSITIVE ARCHIVE_LAG_ZERO
@@ -297,8 +282,8 @@ record = {
     "scenario": "object-storage-outage-recovery",
     "failure_injection": {
         "method": "kubernetes-deployment-scale-to-zero",
-        "minio_replicas_before": int(os.environ["MINIO_REPLICAS"]),
-        "minio_replicas_at_outage_confirmation": int(os.environ["OUTAGE_MINIO_REPLICAS"]),
+        "s3mock_replicas_before": int(os.environ["S3MOCK_REPLICAS"]),
+        "s3mock_replicas_at_outage_confirmation": int(os.environ["OUTAGE_S3MOCK_REPLICAS"]),
     },
     "run_started_at": os.environ["RUN_STARTED_AT"],
     "cluster_context": sh("kubectl", "config", "current-context"),

@@ -90,6 +90,12 @@ jobs:
           kubectl -n flux-system wait --for=condition=ready ocirepository/welkin --timeout=180s
           kubectl apply -f clusters/dev/kustomization.yaml
           kubectl -n flux-system wait --for=condition=Ready kustomization/welkin-foundation --timeout=900s
+          kubectl apply -f certification-e2e/fixtures/storage.yaml
+          kubectl -n welkin-system create secret generic welkin-archive-s3 \
+            --from-literal=ARCHIVE_ACCESS_KEY_ID=welkin-test \
+            --from-literal=ARCHIVE_SECRET_ACCESS_KEY=welkin-test-secret \
+            --dry-run=client -o yaml | kubectl apply -f -
+          kubectl -n welkin-system rollout status deployment/s3mock --timeout=180s
           kubectl -n flux-system wait --for=condition=Ready kustomization/welkin-infra --timeout=900s
           kubectl -n flux-system wait --for=condition=Ready kustomization/welkin-apps --timeout=900s
       - name: Run T5 static network/dependency audit
@@ -108,10 +114,10 @@ jobs:
           kubectl get kafka -n welkin-system
           kubectl get kafkatopic/welkin-canonical -n welkin-system
           kubectl get kafkauser -n welkin-system
-          kubectl get deployment/minio -n welkin-system
+          kubectl get deployment/s3mock -n welkin-system
           kubectl get deployment/openmeter-collector -n welkin-system
           kubectl get deployment/welkin-archive -n welkin-system
-          kubectl get endpointslice -n welkin-system -l kubernetes.io/service-name=minio
+          kubectl get endpointslice -n welkin-system -l kubernetes.io/service-name=s3mock
           kubectl get endpointslice -n welkin-system -l kubernetes.io/service-name=openmeter-collector
 
       - name: Set up Python

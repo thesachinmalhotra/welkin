@@ -17,6 +17,11 @@ spec:
       offsets.topic.replication.factor: 3
       transaction.state.log.min.isr: 2
       transaction.state.log.replication.factor: 3
+    authorization:
+      type: simple
+      superUsers:
+      - CN=cluster-operator
+      - CN=user-operator
     listeners:
     - authentication:
         type: tls
@@ -24,10 +29,16 @@ spec:
       port: 9093
       tls: true
       type: internal
+    - authentication:
+        type: scram-sha-512
+      name: sasl
+      port: 9094
+      tls: true
+      type: internal
     replicas: 3
     storage:
       type: ephemeral
-    version: 3.9.0
+    version: 3.9.2
   zookeeper:
     replicas: 3
     storage:

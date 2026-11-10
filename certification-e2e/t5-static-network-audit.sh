@@ -3,18 +3,21 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 INFRA="$ROOT/platform/infra/resources"
-DENY="$INFRA/cilium/cilium.io_v2_ciliumclusterwidenetworkpolicy_default-deny-welkin-workloads.yaml"
 POLICY="$INFRA/cilium"
-STRIMZI="$INFRA/strimzi"
+STRIMZI_KAFKA="$INFRA/strimzi/welkin-system_kafka.strimzi.io_v1beta2_kafka_welkin-kafka.yaml"
+OPENMETER_USER="$INFRA/strimzi/welkin-system_kafka.strimzi.io_v1beta2_kafkauser_openmeter-kafka.yaml"
+OPENMETER_EGRESS="$POLICY/openmeter-system_cilium.io_v2_ciliumnetworkpolicy_openmeter-egress.yaml"
 BUNDLE="$ROOT/platform/welkin.bundle.cue"
 FLUX="$ROOT/clusters/dev/kustomization.yaml"
 WORKFLOW="$ROOT/.github/workflows/t5-archive-outage.yaml"
+T5_ARCHIVE="$ROOT/certification-e2e/t5-archive-outage.sh"
+T5_PROBES="$ROOT/certification-e2e/t5-kafka-probes.sh"
 
 fail(){ echo "FAIL: $*" >&2; exit 1; }
 has(){ grep -R -Fq -- "$1" "$2" || fail "missing '$1' in ${2#$ROOT/}"; }
 
 # T5-16: workload default-deny excludes Kyverno and covers only Welkin workloads.
-has 'values:' "$DENY"
+DENY="$POLICY/cilium.io_v2_ciliumclusterwidenetworkpolicy_default-deny-welkin-workloads.yaml"
 has 'welkin-system' "$DENY"
 has 'openmeter-system' "$DENY"
 if grep -A12 'values:' "$DENY" | grep -Fq 'kyverno'; then
@@ -22,43 +25,69 @@ if grep -A12 'values:' "$DENY" | grep -Fq 'kyverno'; then
 fi
 has 'namespace: "kyverno"' "$BUNDLE"
 
-# T5-17: Strimzi owns the Kafka listener; Cilium constrains the actual clients.
-has 'type: internal' "$STRIMZI"
-has 'tls: true' "$STRIMZI"
-has 'strimzi.io/cluster: welkin-kafka' "$POLICY"
+# T5-17: one Strimzi cluster has isolated TLS and SASL_SSL listeners with ACL enforcement.
+has 'port: 9093' "$STRIMZI_KAFKA"
+has 'port: 9094' "$STRIMZI_KAFKA"
+has 'type: scram-sha-512' "$STRIMZI_KAFKA"
+has 'type: simple' "$STRIMZI_KAFKA"
+has 'name: om_' "$OPENMETER_USER"
+has 'patternType: prefix' "$OPENMETER_USER"
+has 'welkin-openmeter-kafka' "$OPENMETER_USER"
+has 'name: welkin-economic-kafka' "$INFRA/strimzi/welkin-system_kafka.strimzi.io_v1beta2_kafkauser_welkin-economic-kafka.yaml"
+has 'name: welkin-economic' "$INFRA/strimzi/welkin-system_kafka.strimzi.io_v1beta2_kafkauser_welkin-economic-kafka.yaml"
+has 'nameOverride: "welkin-economic"' "$BUNDLE"
+has 'consumer_group: "welkin-economic"' "$BUNDLE"
+has 'consumer_group: "welkin-archive"' "$BUNDLE"
+has 'redpanda:' "$BUNDLE"
+has 'pattern: "fan_out"' "$BUNDLE"
+has 'acks: "all"' "$BUNDLE"
+has 'allow_auto_topic_creation: false' "$BUNDLE"
+if grep -Fq 'kafka_franz:' "$BUNDLE"; then
+  fail "legacy kafka_franz component remains in the product bundle"
+fi
+has 'openmeter: {' "$BUNDLE"
+has 'IdempotentWrite' "$INFRA/strimzi/welkin-system_kafka.strimzi.io_v1beta2_kafkauser_welkin-collector-kafka.yaml"
+has 'port: "9093"' "$POLICY"
+has 'port: "9094"' "$POLICY"
 has 'app.kubernetes.io/name: openmeter-collector' "$POLICY"
 has 'app.kubernetes.io/name: welkin-archive' "$POLICY"
-has 'port: "9093"' "$POLICY"
-
-# T5-18: Timoni owns Helm release composition; Cilium remains bootstrap-only.
-if grep -Fq 'dependsOn: [{name: "cilium"}]' "$BUNDLE"; then
-  fail "Flux HelmRelease depends on bootstrap-only Cilium"
+has 'app.kubernetes.io/name: welkin-economic' "$POLICY"
+if grep -Fq 'app.kubernetes.io/name: openmeter-collector' "$OPENMETER_EGRESS"; then
+  fail "ingress still permits the producer-facing Collector to call OpenMeter directly"
 fi
-if grep -Fq $'\tcilium:' "$BUNDLE"; then
-  fail "Cilium must not be rendered as a Welkin Timoni bundle instance"
+if grep -Eq 'http_client:|sqlite:' "$BUNDLE"; then
+  fail "ingress still couples planes or acknowledges from a local buffer"
 fi
-has 'dependsOn: [{name: "postgres"}]' "$BUNDLE"
-has 'dependsOn: [{name: "openmeter", namespace: runtime.economicNamespace}, {name: "strimzi"}]' "$BUNDLE"
-has 'namespace: runtime.economicNamespace' "$BUNDLE"
-has 'dependsOn: [{name: "strimzi"}, {name: "minio"}]' "$BUNDLE"
-has 'port: "8080"' "$POLICY"
-has 'port: "5432"' "$POLICY"
-has 'port: "9000"' "$POLICY"
+has 'sync_response: {}' "$BUNDLE"
 
-# T5-19: native Flux OCIRepository + Kustomizations replace ArtifactGenerator/ExternalArtifact.
+# T5-18: stateful services are external; the product owns no bundled storage/database/broker charts.
+has 'kafka: {enabled: false}' "$BUNDLE"
+has 'enabled: false' "$BUNDLE"
+has 'operator: install: false' "$BUNDLE"
+has 'postgres:' "$BUNDLE"
+has 'aggregation:' "$BUNDLE"
+has 'dependsOn: [{name: "strimzi", namespace: runtime.welkinNamespace}]' "$BUNDLE"
+has 'dependsOn: [{name: "openmeter", namespace: runtime.economicNamespace}, {name: "strimzi", namespace: runtime.welkinNamespace}]' "$BUNDLE"
+has 'dependsOn: [{name: "strimzi", namespace: runtime.welkinNamespace}]' "$BUNDLE"
+has 'name: openmeter-egress' "$POLICY"
+has 'name: postgres-ingress' "$POLICY"
+has 'name: clickhouse-ingress' "$POLICY"
+has 'matchName: "${POSTGRES_HOST}"' "$POLICY"
+has 'matchName: "${CLICKHOUSE_HOST}"' "$POLICY"
+has 'matchName: "${ARCHIVE_S3_HOST}"' "$POLICY"
+
+# T5-19: native Flux OCIRepository + staged Kustomizations; no extensions or custom digest mutator.
 if grep -Eq 'ArtifactGenerator|ExternalArtifact|source-watcher' "$FLUX" "$WORKFLOW"; then
   fail "Flux extension/source-watcher dependency remains"
 fi
+[[ ! -e "$ROOT/platform/pin-helm-chart-digests.sh" ]] || fail "custom chart digest mutator remains"
 has 'kind: OCIRepository' "$ROOT/clusters/dev/ocirepo.yaml"
 has 'name: welkin-foundation' "$FLUX"
 has 'name: welkin-infra' "$FLUX"
 has 'name: welkin-apps' "$FLUX"
-has 'path: "./foundation"' "$FLUX"
-has 'path: "./infra"' "$FLUX"
-has 'path: "./apps"' "$FLUX"
-has 'kustomization/welkin-foundation' "$WORKFLOW"
-has 'kustomization/welkin-infra' "$WORKFLOW"
-has 'kustomization/welkin-apps' "$WORKFLOW"
+has 'postBuild:' "$FLUX"
+has 'name: welkin-runtime' "$ROOT/clusters/dev/runtime-config.yaml"
+has 'postRenderers:' "$ROOT/platform/release/apps/patches/openmeter-post-renderers.yaml"
 
 # T5-20: Kafka probe structurally compares the top-level CloudEvent id.
 has 'message.get("id") == event_id' "$ROOT/certification-e2e/run.sh"
@@ -66,9 +95,7 @@ if grep -Fq 'grep -qF ""id":"$id""' "$ROOT/certification-e2e/run.sh"; then
   fail "Kafka identity probe regressed to substring matching"
 fi
 
-T5_ARCHIVE="$ROOT/certification-e2e/t5-archive-outage.sh"
-T5_PROBES="$ROOT/certification-e2e/t5-kafka-probes.sh"
-# T5-21: archive lookup must enumerate every object page and inspect only the canonical id column.
+# T5-21: archive lookup enumerates every object page and inspects only the canonical id column.
 has 'get_paginator("list_objects_v2")' "$T5_PROBES"
 has 'columns=["id"]' "$T5_PROBES"
 
@@ -80,27 +107,44 @@ has 'untested alternate write path' "$ROOT/docs/t5-evidence-contract.md"
 has '[[ "$http_code" == "405" ]]' "$T5_ARCHIVE"
 has '--address 127.0.0.1' "$T5_ARCHIVE"
 
-# T5-24: outage confirmation requires zero replicas and no EndpointSlice addresses.
-has '[[ "$desired" == "0" ]]' "$T5_ARCHIVE"
-has '[[ -z "$endpoints" ]]' "$T5_ARCHIVE"
-has 'wait_until 30 minio_down' "$T5_ARCHIVE"
-
-# T5-25: recovery releases Flux suspension and proves HelmRelease + endpoint health.
-has 'patch helmrelease/minio' "$T5_ARCHIVE"
-has 'wait --for=condition=Ready helmrelease/minio' "$T5_ARCHIVE"
-has 'wait_until 30 minio_up' "$T5_ARCHIVE"
+# T5-24/25: outage injection and recovery use a test-only S3Mock Deployment, not a HelmRelease.
+has 'wait_until 30 s3mock_down' "$T5_ARCHIVE"
+has 'wait_until 90 s3mock_up' "$T5_ARCHIVE"
 has 'trap cleanup EXIT' "$T5_ARCHIVE"
+if grep -Eq 'helmrelease/|suspend' "$T5_ARCHIVE"; then
+  fail "test-only object storage outage still mutates Flux desired state"
+fi
+has 'name: s3mock' "$ROOT/certification-e2e/fixtures/storage.yaml"
+has 'name: s3mock-ingress' "$ROOT/certification-e2e/fixtures/storage.yaml"
+has 'fromEntities:' "$ROOT/certification-e2e/fixtures/storage.yaml"
+has 'image: adobe/s3mock:5.2.3' "$ROOT/certification-e2e/fixtures/storage.yaml"
+has 'name: archive-s3mock-egress' "$ROOT/certification-e2e/fixtures/storage.yaml"
+has 'k8s:app.kubernetes.io/name: s3mock' "$ROOT/certification-e2e/fixtures/storage.yaml"
+if grep -Fq 's3mock' "$BUNDLE"; then
+  fail "test-only S3Mock leaked into the product bundle"
+fi
 
-# T5-26: custom Timoni infra renderer and vendored Timoni core are gone.
+# T5-26: native Timoni output and Kustomize composition replace custom renderers.
 [[ ! -e "$ROOT/platform/infra/cue.mod" ]] || fail "vendored Timoni schemas remain"
 [[ ! -e "$ROOT/platform/infra/timoni.cue" ]] || fail "custom Timoni infra module remains"
 has 'fluxModuleDigest' "$BUNDLE"
 has 'helmValuesFrom:' "$BUNDLE"
+has 'digest: sha256:' "$ROOT/platform/release/foundation/patches"
+has 'digest: sha256:' "$ROOT/platform/release/apps/patches"
 
-# Destination-side ingress permissions are part of the native Cilium policy set.
-has 'name: kafka-ingress' "$POLICY"
-has 'name: minio-ingress' "$POLICY"
-has 'name: economic-kafka-ingress' "$POLICY"
-has 'name: economic-postgres-ingress' "$POLICY"
+# T5-27: OpenMeter credentials are injected from a runtime Secret, never Helm values.
+has 'welkin-openmeter-runtime' "$ROOT/platform/release/apps/patches/openmeter-post-renderers.yaml"
+has 'saslPassword:' "$BUNDLE"
+has 'password: ""' "$BUNDLE"
+has 'url:         ""' "$BUNDLE"
+
+# T5-28: deprecated object storage and Bitnami legacy images are absent from active product/deployment inputs.
+for path in "$ROOT/platform" "$ROOT/clusters" "$ROOT/.github/workflows" \
+  "$ROOT/docs/architecture.md" "$ROOT/docs/ROADMAP.md" "$ROOT/docs/handoff.md" \
+  "$ROOT/docs/t5-network-dependency-audit.md"; do
+  if grep -R -E -i 'minio|bitnamilegacy|bitnami/' "$path"; then
+    fail "deprecated MinIO or Bitnami dependency remains in ${path#$ROOT/}"
+  fi
+done
 
 echo "PASS: T5 static network/dependency audit"

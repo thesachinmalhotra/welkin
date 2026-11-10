@@ -15,10 +15,10 @@ spec:
   sourceRef:
     kind: OCIRepository
     name: welkin
-  decryption:
-    provider: sops
-    secretRef:
-      name: sops-age
+  postBuild:
+    substituteFrom:
+    - kind: ConfigMap
+      name: welkin-runtime
   healthChecks:
     - apiVersion: helm.toolkit.fluxcd.io/v2
       kind: HelmRelease
@@ -27,14 +27,6 @@ spec:
     - apiVersion: helm.toolkit.fluxcd.io/v2
       kind: HelmRelease
       name: strimzi
-      namespace: welkin-system
-    - apiVersion: helm.toolkit.fluxcd.io/v2
-      kind: HelmRelease
-      name: postgres
-      namespace: openmeter-system
-    - apiVersion: helm.toolkit.fluxcd.io/v2
-      kind: HelmRelease
-      name: minio
       namespace: welkin-system
   timeout: 15m
 ---
@@ -59,6 +51,30 @@ spec:
       kind: Kafka
       name: welkin-kafka
       namespace: welkin-system
+    - apiVersion: kafka.strimzi.io/v1beta2
+      kind: KafkaUser
+      name: openmeter-kafka
+      namespace: welkin-system
+    - apiVersion: kafka.strimzi.io/v1beta2
+      kind: KafkaUser
+      name: welkin-collector-kafka
+      namespace: welkin-system
+    - apiVersion: kafka.strimzi.io/v1beta2
+      kind: KafkaUser
+      name: welkin-economic-kafka
+      namespace: welkin-system
+    - apiVersion: kafka.strimzi.io/v1beta2
+      kind: KafkaUser
+      name: welkin-archive-kafka
+      namespace: welkin-system
+    - apiVersion: kafka.strimzi.io/v1beta2
+      kind: KafkaTopic
+      name: welkin-canonical
+      namespace: welkin-system
+  postBuild:
+    substituteFrom:
+    - kind: ConfigMap
+      name: welkin-runtime
   timeout: 15m
 ---
 apiVersion: kustomize.toolkit.fluxcd.io/v1
@@ -88,6 +104,14 @@ spec:
       namespace: welkin-system
     - apiVersion: helm.toolkit.fluxcd.io/v2
       kind: HelmRelease
+      name: economic
+      namespace: welkin-system
+    - apiVersion: helm.toolkit.fluxcd.io/v2
+      kind: HelmRelease
       name: archive
       namespace: welkin-system
+  postBuild:
+    substituteFrom:
+    - kind: ConfigMap
+      name: welkin-runtime
   timeout: 15m

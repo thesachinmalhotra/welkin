@@ -51,11 +51,11 @@ Cilium
 |-- Kyverno
 |-- Strimzi
 |-- Postgres
-`-- MinIO
+`-- external S3-compatible object storage
 
 Postgres -> OpenMete
 OpenMeter + Strimzi -> Collecto
-Strimzi + MinIO -> Archive
+Strimzi + external S3-compatible object storage -> Archive
 ```
 
 The corresponding runtime network edges are:
@@ -64,7 +64,7 @@ The corresponding runtime network edges are:
 Collector --8080--> OpenMete
 Collector --9093--> Welkin Kafka
 Archive   --9093--> Welkin Kafka
-Archive   --9000--> MinIO
+Archive   --configured endpoint/port--> S3-compatible object storage
 OpenMeter --5432--> Postgres
 OpenMeter --9092--> its own internal Kafka
 ```
@@ -125,7 +125,7 @@ The remaining T5 certification mechanics are intentionally runtime-oriented. The
 
 The T5 collector probe uses the actual ingestion Service port-forward and expects HTTP 405 to a GET on `/api/v1/events`, because the collector endpoint is POST-only. This proves the forwarded endpoint is reachable without generating a test event merely to establish port-forward readiness. The port-forward binds explicitly to loopback and is terminated on cleanup.
 
-MinIO outage confirmation requires both Deployment `spec.replicas=0` and an empty EndpointSlice. Recovery restores the original replica count, waits for MinIO health, unsuspends the HelmRelease, waits for its Ready condition, and verifies healthy endpoints again. Cleanup executes through the EXIT trap and attempts to release a test-only HelmRelease suspension even if scaling or recovery fails.
+T5 uses a test-only S3Mock Deployment, outside the signed product artifact. Outage confirmation requires Deployment `spec.replicas=0` and an empty EndpointSlice. Recovery restores the original replica count and waits for the S3Mock health endpoint and Service endpoints again. Cleanup executes through the EXIT trap; no Flux HelmRelease or desired product state is mutated.
 
 **Status: T5-21 CLOSED - bounded Parquet identity scan hardened.**
 

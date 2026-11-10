@@ -1,0 +1,85 @@
+fullnameOverride: welkin-archive
+nameOverride: welkin-archive
+envFrom:
+- secretRef:
+    name: welkin-archive-s3
+rbac:
+  create: false
+volumes:
+- name: kafka-tls
+  secret:
+    secretName: welkin-archive-kafka
+volumeMounts:
+- name: kafka-tls
+  mountPath: /etc/kafka/tls
+  readOnly: true
+config:
+  logger:
+    level: ${LOG_LEVEL:DEBUG}
+    format: ${LOG_FORMAT:json}
+    static_fields:
+      service: welkin-archive
+  shutdown_timeout: 10s
+  http:
+    enabled: false
+  input:
+    kafka_franz:
+      seed_brokers:
+      - welkin-kafka-kafka-bootstrap.welkin-system.svc.cluster.local:9093
+      topics:
+      - welkin_canonical
+      group_id: welkin-archive
+      tls:
+        enabled: true
+        root_cas_file: /etc/kafka/tls/ca.crt
+        client_certs_file: /etc/kafka/tls/user.crt
+        client_key_file: /etc/kafka/tls/user.key
+      consumer_group:
+        checkpoint_limit: 1
+        session_timeout: 60s
+        heartbeat_interval: 3s
+        rebalance_timeout: 60s
+      batching:
+        count: 100
+        period: 1s
+    processors:
+    - metric:
+        type: counter
+        name: welkin_archive_events_consumed
+        value: '1'
+  output:
+    aws_s3:
+      bucket: ${ARCHIVE_S3_BUCKET}
+      path: events/${!timestamp_unix()}-${!uuid_v4()}.parquet
+      endpoint: ${ARCHIVE_S3_ENDPOINT}
+      force_path_style_urls: true
+      region: ${ARCHIVE_S3_REGION}
+      credentials:
+        id: ${ARCHIVE_ACCESS_KEY_ID}
+        secret: ${ARCHIVE_SECRET_ACCESS_KEY}
+      max_in_flight: 1
+      batching:
+        count: 250
+        period: 15s
+        processors:
+        - parquet_encode:
+            schema:
+            - name: id
+              type: UTF8
+            - name: specversion
+              type: UTF8
+            - name: type
+              type: UTF8
+            - name: source
+              type: UTF8
+            - name: time
+              type: TIMESTAMP
+            - name: subject
+              type: UTF8
+            - name: data
+              type: BYTE_ARRAY
+            default_compression: zstd
+            default_timestamp_unit: MICROSECOND
+  metrics:
+    prometheus:
+      add_process_metrics: true

@@ -8,9 +8,9 @@ Any producer
     ↓
 OpenMeter Collector        ← the only normalization boundary
     ↓
-Canonical CloudEvent       ← the platform contract
-    ├──→ Economic Plane:   OpenMeter → native Stripe integration → Invoice
-    └──→ Archive Plane:    Broker fan_out → Kafka durable handoff → Archive consumer → Parquet → Object Storage
+Kafka: welkin_canonical    ← durable acceptance boundary
+    ├──→ Economic Plane:   economic consumer group → OpenMeter → Stripe → Invoice
+    └──→ Archive Plane:    archive consumer group → Parquet → Object Storage
 ```
 
 ## Canonical sources
@@ -31,8 +31,9 @@ Discrepancies get recorded and reconciled, never guessed away.
    No upstream owner → document the gap first.
 2. Canonicalize once at the Collector boundary. Downstream never re-translates
    producer formats and never sees a second canonical schema.
-3. Planes share the event, not failure fate. Archive failures must never fail
-   Economic processing and vice versa.
+3. Planes share the event, not failure fate. After Kafka acknowledges the
+   canonical event, each consumer group retries and recovers independently.
+   Kafka unavailability means the ingress cannot accept new events.
 4. Canonical CloudEvent changes are cross-plane changes — identify impact on
    ingestion, archive, fixtures, mappings, docs, consumers before modifying.
 5. One active production-readiness objective at a time. No new features while

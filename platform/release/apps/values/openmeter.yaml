@@ -1,0 +1,73 @@
+kafka:
+  enabled: false
+clickhouse:
+  enabled: false
+  operator:
+    install: false
+svix:
+  enabled: false
+redis:
+  enabled: false
+postgresql:
+  enabled: false
+config:
+  ingest:
+    kafka:
+      broker: welkin-kafka-kafka-bootstrap.welkin-system.svc.cluster.local:9094
+      securityProtocol: SASL_SSL
+      saslMechanisms: SCRAM-SHA-512
+      saslUsername: openmeter-kafka
+      saslPassword: ''
+  sink:
+    kafka:
+      brokers:
+      - welkin-kafka-kafka-bootstrap.welkin-system.svc.cluster.local:9094
+      securityProtocol: SASL_SSL
+      saslMechanisms: SCRAM-SHA-512
+      saslUsername: openmeter-kafka
+      saslPassword: ''
+  balanceWorker:
+    kafka:
+      brokers:
+      - welkin-kafka-kafka-bootstrap.welkin-system.svc.cluster.local:9094
+      securityProtocol: SASL_SSL
+      saslMechanisms: SCRAM-SHA-512
+      saslUsername: openmeter-kafka
+      saslPassword: ''
+  notification:
+    consumer:
+      kafka:
+        brokers:
+        - welkin-kafka-kafka-bootstrap.welkin-system.svc.cluster.local:9094
+        securityProtocol: SASL_SSL
+        saslMechanisms: SCRAM-SHA-512
+        saslUsername: openmeter-kafka
+        saslPassword: ''
+  billing:
+    worker:
+      kafka:
+        brokers:
+        - welkin-kafka-kafka-bootstrap.welkin-system.svc.cluster.local:9094
+        securityProtocol: SASL_SSL
+        saslMechanisms: SCRAM-SHA-512
+        saslUsername: openmeter-kafka
+        saslPassword: ''
+  aggregation:
+    clickhouse:
+      address: ${CLICKHOUSE_ADDRESS}
+      tls: true
+      database: openmeter
+      username: welkin
+      password: ''
+  postgres:
+    url: ''
+    autoMigrate: migration
+  meters:
+  - slug: kubernetes_pod_exec_time
+    description: Kubernetes pod exec time
+    eventType: kube-pod-exec-time
+    valueProperty: $.duration_seconds
+    aggregation: SUM
+    groupBy:
+      pod_namespace: $.pod_namespace
+      pod_name: $.pod_name

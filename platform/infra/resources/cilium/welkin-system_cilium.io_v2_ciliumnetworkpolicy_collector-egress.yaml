@@ -7,13 +7,6 @@ spec:
   egress:
   - toEndpoints:
     - matchLabels:
-        k8s:io.kubernetes.pod.namespace: openmeter-system
-    toPorts:
-    - ports:
-      - port: "8080"
-        protocol: TCP
-  - toEndpoints:
-    - matchLabels:
         k8s:io.kubernetes.pod.namespace: welkin-system
         strimzi.io/cluster: welkin-kafka
     toPorts:

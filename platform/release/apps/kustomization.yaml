@@ -1,0 +1,38 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+- openmeter
+- collector
+- economic
+- archive
+patches:
+- path: patches/openmeter-chart-digest.yaml
+  target:
+    group: source.toolkit.fluxcd.io
+    version: v1
+    kind: OCIRepository
+    name: openmeter
+- path: patches/collector-chart-digest.yaml
+  target:
+    group: source.toolkit.fluxcd.io
+    version: v1
+    kind: OCIRepository
+    name: collector
+- path: patches/economic-chart-digest.yaml
+  target:
+    group: source.toolkit.fluxcd.io
+    version: v1
+    kind: OCIRepository
+    name: economic
+- path: patches/archive-chart-digest.yaml
+  target:
+    group: source.toolkit.fluxcd.io
+    version: v1
+    kind: OCIRepository
+    name: archive
+- path: patches/openmeter-post-renderers.yaml
+  target:
+    group: helm.toolkit.fluxcd.io
+    version: v2
+    kind: HelmRelease
+    name: openmeter

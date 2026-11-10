@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: welkin-runtime
+  namespace: flux-system
+data:
+  ARCHIVE_S3_ENDPOINT: http://s3mock.welkin-system.svc.cluster.local:9090
+  ARCHIVE_S3_HOST: s3mock.welkin-system.svc.cluster.local
+  ARCHIVE_S3_PORT: "9090"
+  ARCHIVE_S3_BUCKET: welkin-archive
+  ARCHIVE_S3_REGION: us-east-1
+  POSTGRES_HOST: postgres.openmeter-system.svc.cluster.local
+  POSTGRES_PORT: "5432"
+  CLICKHOUSE_ADDRESS: clickhouse.openmeter-system.svc.cluster.local:9000
+  CLICKHOUSE_HOST: clickhouse.openmeter-system.svc.cluster.local
+  CLICKHOUSE_PORT: "9000"

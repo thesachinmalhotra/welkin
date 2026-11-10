@@ -1,0 +1,114 @@
+# Ephemeral integration dependencies only. Never included in the signed
+# Welkin product artifact or applied by production GitOps reconciliation.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: s3mock
+  namespace: welkin-system
+  labels:
+    app.kubernetes.io/name: s3mock
+    app.kubernetes.io/part-of: welkin-certification
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: s3mock
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: s3mock
+        app.kubernetes.io/part-of: welkin-certification
+    spec:
+      containers:
+        - name: s3mock
+          image: adobe/s3mock:5.2.3
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: SPRING_PROFILES_ACTIVE
+              value: actuator
+            - name: COM_ADOBE_TESTING_S3MOCK_STORE_INITIAL_BUCKETS
+              value: welkin-archive
+          ports:
+            - name: http
+              containerPort: 9090
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /actuator/health
+              port: http
+            periodSeconds: 3
+            timeoutSeconds: 2
+          livenessProbe:
+            httpGet:
+              path: /actuator/health
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 2
+          resources:
+            requests:
+              cpu: 25m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: s3mock
+  namespace: welkin-system
+  labels:
+    app.kubernetes.io/name: s3mock
+    app.kubernetes.io/part-of: welkin-certification
+spec:
+  selector:
+    app.kubernetes.io/name: s3mock
+  ports:
+    - name: http
+      port: 9090
+      targetPort: http
+      protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: s3mock-ingress
+  namespace: welkin-system
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: s3mock
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: welkin-system
+            k8s:app.kubernetes.io/name: welkin-archive
+      toPorts:
+        - ports:
+            - port: "9090"
+              protocol: TCP
+    - fromEntities:
+        - host
+      toPorts:
+        - ports:
+            - port: "9090"
+              protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: archive-s3mock-egress
+  namespace: welkin-system
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: welkin-archive
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: welkin-system
+            k8s:app.kubernetes.io/name: s3mock
+      toPorts:
+        - ports:
+            - port: "9090"
+              protocol: TCP

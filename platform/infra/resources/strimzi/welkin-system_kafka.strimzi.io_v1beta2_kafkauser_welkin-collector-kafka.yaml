@@ -23,4 +23,8 @@ spec:
         name: welkin_canonical
         patternType: literal
         type: topic
+    - operations:
+      - IdempotentWrite
+      resource:
+        type: cluster
     type: simple

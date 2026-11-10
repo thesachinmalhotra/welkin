@@ -1,0 +1,44 @@
+apiVersion: kafka.strimzi.io/v1beta2
+kind: KafkaUser
+metadata:
+  labels:
+    strimzi.io/cluster: welkin-kafka
+  name: openmeter-kafka
+  namespace: welkin-system
+spec:
+  authentication:
+    type: scram-sha-512
+    password:
+      valueFrom:
+        secretKeyRef:
+          name: welkin-openmeter-kafka
+          key: password
+  authorization:
+    type: simple
+    acls:
+    - resource:
+        type: topic
+        name: om_
+        patternType: prefix
+      operations:
+      - Create
+      - Read
+      - Write
+      - Describe
+    - resource:
+        type: group
+        name: om_
+        patternType: prefix
+      operations:
+      - Read
+    - resource:
+        type: group
+        name: openmeter-
+        patternType: prefix
+      operations:
+      - Read
+    - resource:
+        type: cluster
+        name: kafka-cluster
+      operations:
+      - Describe

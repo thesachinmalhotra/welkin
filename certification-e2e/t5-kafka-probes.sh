@@ -85,22 +85,22 @@ archive_has_event(){ # event_id
   local id=$1
   local pid=0 ready=0 result=1
 
-  kubectl port-forward --address 127.0.0.1 -n "$NS_WELKIN" svc/minio 19000:9000 \
+  kubectl port-forward --address 127.0.0.1 -n "$NS_WELKIN" svc/s3mock 19000:9090 \
     >"${T5_ARTIFACT_DIR}/s3-port-forward.log" 2>&1 &
   pid=$!
   for _ in {1..30}; do
     if ! kill -0 "$pid" 2>/dev/null; then
-      echo "archive probe: MinIO port-forward exited" >&2
+      echo "archive probe: S3Mock port-forward exited" >&2
       return 1
     fi
-    if curl -fsS --max-time 3 http://127.0.0.1:19000/minio/health/live >/dev/null 2>&1; then
+    if curl -fsS --max-time 3 http://127.0.0.1:19000/actuator/health >/dev/null 2>&1; then
       ready=1
       break
     fi
     sleep 1
   done
   if [[ "$ready" -ne 1 ]]; then
-    echo "archive probe: MinIO port-forward never became healthy" >&2
+    echo "archive probe: S3Mock port-forward never became healthy" >&2
     kill "$pid" 2>/dev/null || true
     wait "$pid" 2>/dev/null || true
     return 1

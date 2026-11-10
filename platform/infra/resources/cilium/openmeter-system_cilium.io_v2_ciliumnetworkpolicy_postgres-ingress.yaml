@@ -1,7 +1,7 @@
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
-  name: economic-postgres-ingress
+  name: postgres-ingress
   namespace: openmeter-system
 spec:
   endpointSelector:
@@ -10,8 +10,9 @@ spec:
   ingress:
   - fromEndpoints:
     - matchLabels:
+        app.kubernetes.io/name: openmeter
         k8s:io.kubernetes.pod.namespace: openmeter-system
     toPorts:
     - ports:
-      - port: 5432
+      - port: "5432"
         protocol: TCP

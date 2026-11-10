@@ -1,0 +1,142 @@
+fullnameOverride: openmeter-collector
+nameOverride: openmeter-collector
+envFrom:
+- secretRef:
+    name: welkin-openmeter-token
+service:
+  enabled: true
+  port: 8080
+rbac:
+  create: false
+openmeter:
+  url: http://openmeter-api.openmeter-system.svc.cluster.local
+  token: ${OPENMETER_API_KEY}
+volumes:
+- name: kafka-tls
+  secret:
+    secretName: welkin-collector-kafka
+volumeMounts:
+- name: kafka-tls
+  mountPath: /etc/kafka/tls
+  readOnly: true
+config:
+  logger:
+    level: ${LOG_LEVEL:DEBUG}
+    format: ${LOG_FORMAT:json}
+    static_fields:
+      service: openmeter-collector
+  shutdown_timeout: 10s
+  http:
+    enabled: true
+    address: 0.0.0.0:4195
+    debug_endpoints: false
+  input:
+    http_server:
+      address: 0.0.0.0:8080
+      path: /api/v1/events
+      allowed_verbs:
+      - POST
+      timeout: 10s
+      sync_response:
+        status: ${! meta("http_status_code").or("204") }
+        headers:
+          Content-Type: ${! meta("content_type").or("application/json") }
+    processors:
+    - metric:
+        type: counter
+        name: openmeter_event_received
+        value: '1'
+    - label: validation
+      json_schema:
+        schema: '{"type":"object","required":["specversion","id","source","type","time","subject","data"],"properties":{"specversion":{"type":"string","const":"1.0"},"id":{"type":"string","minLength":1},"source":{"type":"string","minLength":1},"type":{"type":"string","minLength":1},"time":{"type":"string","format":"date-time"},"subject":{"type":"string","minLength":1},"data":{"type":"object"}}}'
+    - label: canonical_mapping
+      mapping: 'root.specversion = "1.0"
+
+        root.source = this.source
+
+        root.subject = this.subject
+
+        root.type = this.type
+
+        root.time = this.time
+
+        root.id = this.id
+
+        root.data = this.data'
+    - catch:
+      - log:
+          level: ERROR
+          message: 'schema validation failed due to: ${!error()}'
+          fields_mapping: root = this
+      - mapping: "meta http_status_code = \"400\"\nmeta content_type = \"application/problem+json\"\n\nroot = {\n\t\"type\"\
+          : \"about:blank\",\n\t\"title\": \"Bad Request\",\n\t\"status\": 400,\n\t\"detail\": \"invalid event: %s\".format(error()),\n\
+          }"
+      - sync_response: {}
+      - mapping: root = deleted()
+    - mapping: meta http_status_code = "204"
+    - sync_response: {}
+  buffer:
+    sqlite:
+      path: ./buffer.db
+      post_processors:
+      - label: buffer_split_batch
+        split:
+          size: 100
+  output:
+    label: collector
+    broker:
+      pattern: fan_out
+      outputs:
+      - label: openmeter
+        drop_on:
+          error: false
+          error_patterns:
+          - Bad Request
+          output:
+            http_client:
+              url: http://openmeter-api.openmeter-system.svc.cluster.local/api/v1/events
+              verb: POST
+              headers:
+                Authorization: Bearer ${OPENMETER_API_KEY}
+                Content-Type: application/json
+              timeout: 30s
+              retry_period: 15s
+              retries: 3
+              max_retry_backoff: 1m
+              max_in_flight: 64
+              batch_as_multipart: false
+              drop_on:
+              - '400'
+              batching:
+                count: 100
+                period: 1s
+                processors:
+                - metric:
+                    type: counter
+                    name: openmeter_events_sent
+                    value: '1'
+                - archive:
+                    format: json_array
+              dump_request_log_level: DEBUG
+      - label: welkin_canonical
+        kafka_franz:
+          seed_brokers:
+          - welkin-kafka-kafka-bootstrap.welkin-system.svc.cluster.local:9093
+          topic: welkin_canonical
+          tls:
+            enabled: true
+            root_cas_file: /etc/kafka/tls/ca.crt
+            client_certs_file: /etc/kafka/tls/user.crt
+            client_key_file: /etc/kafka/tls/user.key
+          metadata_max_age: 1m
+          batching:
+            count: 100
+            period: 1s
+            processors:
+            - metric:
+                type: counter
+                name: welkin_canonical_events_produced
+                value: '1'
+  metrics:
+    prometheus:
+      add_process_metrics: true

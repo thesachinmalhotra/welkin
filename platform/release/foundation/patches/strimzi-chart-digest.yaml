@@ -1,0 +1,4 @@
+- op: replace
+  path: /spec/ref
+  value:
+    digest: sha256:dadf78b755cdf78b9956a83efbf6d867cabb9f2f932dcb84128bc412082844e2

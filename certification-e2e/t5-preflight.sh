@@ -7,69 +7,161 @@ cd "$ROOT"
 fail(){ echo "FAIL: $*" >&2; exit 1; }
 require_cmd(){ command -v "$1" >/dev/null 2>&1 || fail "required command not found: $1"; }
 has(){ grep -R -Fq -- "$1" "$2" || fail "missing '$1' in ${2#$ROOT/}"; }
-not_has(){ grep -R -Fq -- "$1" "$2" && fail "forbidden '$1' found in ${2#$ROOT/}" || true; }
 
-for cmd in bash git timoni kustomize actionlint; do require_cmd "$cmd"; done
-not_has 'archive_has_event(){' certification-e2e/t5-archive-outage.sh
-git diff --check
-for f in certification-e2e/t5-archive-outage.sh certification-e2e/t5-kafka-probes.sh certification-e2e/t5-static-network-audit.sh; do
-  bash -n "$f" || fail "shell syntax failed: $f"
+ARTIFACT_DIR=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --artifact-dir)
+      [[ $# -ge 2 ]] || fail "--artifact-dir requires a path"
+      ARTIFACT_DIR="$2"
+      shift 2
+      ;;
+    *) fail "unknown argument: $1" ;;
+  esac
 done
-actionlint .github/workflows/build.yaml .github/workflows/t5-archive-outage.yaml
 
-WORKFLOW=.github/workflows/t5-archive-outage.yaml
-T5=certification-e2e/t5-archive-outage.sh
-PROBES=certification-e2e/t5-kafka-probes.sh
-has 'workflow_dispatch:' "$WORKFLOW"
-not_has 'source-watcher' "$WORKFLOW"
-not_has 'ExternalArtifact' "$WORKFLOW"
-not_has 'ArtifactGenerator' "$WORKFLOW"
-has 'timoni artifact digest' "$WORKFLOW"
-has 'layerSelector:' clusters/dev/ocirepo.yaml
-has 'ref:' clusters/dev/ocirepo.yaml
-has 'digest: REPLACE_WITH_PINNED_DIGEST' clusters/dev/ocirepo.yaml
+for cmd in bash git timoni cue kustomize helm actionlint jq sha256sum; do require_cmd "$cmd"; done
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
+if [[ -z "$ARTIFACT_DIR" ]]; then
+  ARTIFACT_DIR="$TMP/artifact"
+else
+  [[ ! -e "$ARTIFACT_DIR" ]] || fail "artifact output path already exists: $ARTIFACT_DIR"
+  mkdir -p "$ARTIFACT_DIR"
+fi
 
-printf '== Timoni bundle validation and native output-dir render ==\n'
-timoni bundle vet -f platform/welkin.bundle.cue --runtime-from-env
-timoni bundle build -f platform/welkin.bundle.cue --runtime-from-env --output-dir "$TMP/render"
-for instance in kyverno strimzi postgres openmeter collector archive minio; do
+# Avoid machine-specific Docker credential helpers when pulling public OCI charts.
+export DOCKER_CONFIG="$TMP/docker-config"
+mkdir -p "$DOCKER_CONFIG"
+printf '{"auths":{}}\n' > "$DOCKER_CONFIG/config.json"
+
+git diff --check
+actionlint .github/workflows/*.yaml
+while IFS= read -r script; do bash -n "$script" || fail "shell syntax failed: $script"; done \
+  < <(find certification-e2e -type f -name '*.sh' -print | sort)
+
+printf '== Timoni native validation and render ==\n'
+timoni bundle vet -f platform/welkin.bundle.cue
+timoni bundle build -f platform/welkin.bundle.cue --output-dir "$TMP/render"
+
+for instance in kyverno strimzi openmeter collector economic archive; do
   [[ -d "$TMP/render/$instance" ]] || fail "missing rendered Timoni instance: $instance"
 done
-[[ ! -e "$TMP/render/infra" ]] || fail "custom infra Timoni instance still rendered"
+[[ ! -e "$TMP/render/postgres" ]] || fail "product still renders bundled PostgreSQL"
 
-printf '== Build the exact Flux Kustomize stage layout ==\n'
-mkdir -p "$TMP/artifact/foundation" "$TMP/artifact/infra" "$TMP/artifact/apps"
-cp -R "$TMP/render/kyverno" "$TMP/render/strimzi" "$TMP/render/postgres" "$TMP/render/minio" "$TMP/artifact/foundation/"
-cp -R "$TMP/render/openmeter" "$TMP/render/collector" "$TMP/render/archive" "$TMP/artifact/apps/"
-cp -R platform/infra/foundation/. "$TMP/artifact/foundation/"
-cp -R platform/infra/resources/. "$TMP/artifact/infra/"
-cat > "$TMP/artifact/foundation/welkin-secrets.yaml" <<'EOF'
-apiVersion: v1
-kind: Secret
-metadata:
-  name: welkin-preflight-placeholder
-  namespace: flux-system
-type: Opaque
-data: {}
-EOF
+printf '== Verify upstream chart digests and chart values ==\n'
+cue export -f platform/welkin.bundle.cue -e product.charts --out json > "$TMP/charts.json"
+
+verify_chart_digest(){
+  local repo="$1" chart="$2" version="$3" lock="$4" expected actual
+  expected="$(grep -Eo 'sha256:[0-9a-f]{64}' "$lock" | head -n1)"
+  [[ -n "$expected" ]] || fail "missing immutable chart digest in $lock"
+  actual="$(timoni artifact digest "${repo}/${chart}:${version}" --output json | jq -er '.digest')"
+  [[ "$actual" == "$expected" ]] || fail "chart digest mismatch for ${repo}/${chart}:${version}: expected $expected, got $actual"
+}
+
+OPENMETER_REPO="$(jq -er '.openmeterRepository' "$TMP/charts.json")"
+OPENMETER_CHART="$(jq -er '.openmeterChartName' "$TMP/charts.json")"
+OPENMETER_VERSION="$(jq -er '.openmeterVersion' "$TMP/charts.json")"
+COLLECTOR_REPO="$(jq -er '.collectorRepository' "$TMP/charts.json")"
+COLLECTOR_CHART="$(jq -er '.collectorChartName' "$TMP/charts.json")"
+COLLECTOR_VERSION="$(jq -er '.collectorVersion' "$TMP/charts.json")"
+STRIMZI_REPO="$(jq -er '.strimziRepository' "$TMP/charts.json")"
+STRIMZI_CHART="$(jq -er '.strimziChartName' "$TMP/charts.json")"
+STRIMZI_VERSION="$(jq -er '.strimziVersion' "$TMP/charts.json")"
+KYVERNO_REPO="$(jq -er '.kyvernoRepository' "$TMP/charts.json")"
+KYVERNO_CHART="$(jq -er '.kyvernoChartName' "$TMP/charts.json")"
+KYVERNO_VERSION="$(jq -er '.kyvernoVersion' "$TMP/charts.json")"
+
+verify_chart_digest "$OPENMETER_REPO" "$OPENMETER_CHART" "$OPENMETER_VERSION" platform/release/apps/patches/openmeter-chart-digest.yaml
+verify_chart_digest "$COLLECTOR_REPO" "$COLLECTOR_CHART" "$COLLECTOR_VERSION" platform/release/apps/patches/collector-chart-digest.yaml
+verify_chart_digest "$COLLECTOR_REPO" "$COLLECTOR_CHART" "$COLLECTOR_VERSION" platform/release/apps/patches/economic-chart-digest.yaml
+verify_chart_digest "$COLLECTOR_REPO" "$COLLECTOR_CHART" "$COLLECTOR_VERSION" platform/release/apps/patches/archive-chart-digest.yaml
+verify_chart_digest "$STRIMZI_REPO" "$STRIMZI_CHART" "$STRIMZI_VERSION" platform/release/foundation/patches/strimzi-chart-digest.yaml
+verify_chart_digest "$KYVERNO_REPO" "$KYVERNO_CHART" "$KYVERNO_VERSION" platform/release/foundation/patches/kyverno-chart-digest.yaml
+
+cue export -f platform/welkin.bundle.cue -e openmeterValues.helmValues --out yaml > "$TMP/openmeter-values.yaml"
+cue export -f platform/welkin.bundle.cue -e collectorValues.helmValues --out yaml > "$TMP/collector-values.yaml"
+cue export -f platform/welkin.bundle.cue -e economicValues.helmValues --out yaml > "$TMP/economic-values.yaml"
+cue export -f platform/welkin.bundle.cue -e archiveValues.helmValues --out yaml > "$TMP/archive-values.yaml"
+
+helm template openmeter "${OPENMETER_REPO}/${OPENMETER_CHART}" --version "$OPENMETER_VERSION" \
+  --namespace openmeter-system -f "$TMP/openmeter-values.yaml" > "$TMP/openmeter-chart.yaml"
+helm template collector "${COLLECTOR_REPO}/${COLLECTOR_CHART}" --version "$COLLECTOR_VERSION" \
+  --namespace welkin-system -f "$TMP/collector-values.yaml" > "$TMP/collector-chart.yaml"
+helm template economic "${COLLECTOR_REPO}/${COLLECTOR_CHART}" --version "$COLLECTOR_VERSION" \
+  --namespace welkin-system -f "$TMP/economic-values.yaml" > "$TMP/economic-chart.yaml"
+helm template archive "${COLLECTOR_REPO}/${COLLECTOR_CHART}" --version "$COLLECTOR_VERSION" \
+  --namespace welkin-system -f "$TMP/archive-values.yaml" > "$TMP/archive-chart.yaml"
+helm template strimzi "${STRIMZI_REPO}/${STRIMZI_CHART}" --version "$STRIMZI_VERSION" \
+  --namespace welkin-system > "$TMP/strimzi-chart.yaml"
+helm template kyverno "${KYVERNO_REPO}/${KYVERNO_CHART}" --version "$KYVERNO_VERSION" \
+  --namespace kyverno > "$TMP/kyverno-chart.yaml"
+
+if grep -E -i 'bitnami|altinity|bitnamilegacy' "$TMP/openmeter-chart.yaml"; then
+  fail "OpenMeter chart still renders bundled or legacy stateful dependencies"
+fi
+if grep -q 'kind: StatefulSet' "$TMP/openmeter-chart.yaml"; then
+  fail "OpenMeter chart still renders a bundled stateful dependency"
+fi
+
+printf '== Assemble the exact Flux Kustomize artifact ==\n'
+mkdir -p "$ARTIFACT_DIR/foundation" "$ARTIFACT_DIR/infra" "$ARTIFACT_DIR/apps"
+cp -R "$TMP/render/kyverno" "$TMP/render/strimzi" "$ARTIFACT_DIR/foundation/"
+cp -R "$TMP/render/openmeter" "$TMP/render/collector" "$TMP/render/economic" "$TMP/render/archive" "$ARTIFACT_DIR/apps/"
+cp -R platform/infra/foundation/. "$ARTIFACT_DIR/foundation/"
+mkdir -p "$ARTIFACT_DIR/infra/resources"
+cp -R platform/infra/resources/. "$ARTIFACT_DIR/infra/resources/"
 
 for stage in foundation infra apps; do
-  (cd "$TMP/artifact/$stage" && kustomize create --autodetect --recursive)
-  kustomize build "$TMP/artifact/$stage" > "$TMP/$stage.yaml"
+  # Timoni emits plain YAML files in one directory per instance. Kustomize's
+  # recursive autodetect only discovers paths; create a Kustomization in each
+  # leaf directory before composing the stage-level resources.
+  while IFS= read -r dir; do
+    [[ "$dir" == "$ARTIFACT_DIR/$stage" ]] && continue
+    (cd "$dir" && kustomize create --autodetect)
+  done < <(find "$ARTIFACT_DIR/$stage" -type f \( -name '*.yaml' -o -name '*.yml' \) -printf '%h\n' | sort -u)
+  (cd "$ARTIFACT_DIR/$stage" && kustomize create --autodetect)
+  cp "platform/release/$stage/kustomization.yaml" "$ARTIFACT_DIR/$stage/kustomization.yaml"
+  if [[ -d "platform/release/$stage/patches" ]]; then
+    cp -R "platform/release/$stage/patches" "$ARTIFACT_DIR/$stage/"
+  fi
 done
+
+for stage in foundation infra apps; do
+  kustomize build "$ARTIFACT_DIR/$stage" > "$TMP/$stage.yaml"
+done
+
+mapfile -t chart_sources < <(find "$ARTIFACT_DIR" -type f -name 'source.toolkit.fluxcd.io_v1_ocirepository_*.yaml' | sort)
+[[ "${#chart_sources[@]}" -eq 6 ]] || fail "expected six immutable chart sources, found ${#chart_sources[@]}"
+if grep -Eq 'semver:|tag:' "$TMP/foundation.yaml" "$TMP/apps.yaml"; then
+  fail "mutable Helm chart selector remains in release artifact"
+fi
+digest_count="$(grep -hEc '^    digest: sha256:[0-9a-f]{64}$' "$TMP/foundation.yaml" "$TMP/apps.yaml" | awk '{sum += $1} END {print sum+0}')"
+[[ "$digest_count" -eq 6 ]] || fail "expected six digest-pinned chart sources, found $digest_count"
 
 for ns in kyverno welkin-system openmeter-system; do
   grep -A2 -q "^  name: $ns$" "$TMP/foundation.yaml" || fail "foundation artifact missing namespace $ns"
 done
-for instance in welkin-postgres-values welkin-openmeter-values; do
-  has "$instance" "$TMP/render"
-done
-not_has 'dev-key' "$TMP/render"
-not_has 'password: application' "$TMP/render"
+has 'welkin-openmeter-ca-values' "$ARTIFACT_DIR/apps"
+has 'welkin-openmeter-runtime' "$ARTIFACT_DIR/apps"
+has 'saslPassword: ""' "$ARTIFACT_DIR/apps"
+if grep -R -Fq 'dev-key' "$ARTIFACT_DIR"; then
+  fail "development API key fallback leaked into artifact"
+fi
+if grep -R -E -i 'minio|s3mock|bitnamilegacy|bitnami/' "$ARTIFACT_DIR"; then
+  fail "test-only object storage fixture or legacy Bitnami dependency leaked into release artifact"
+fi
 
 printf '== Native network and dependency contract ==\n'
 bash certification-e2e/t5-static-network-audit.sh
-printf 'PASS: Timoni output-dir render, native Kustomize stages, and T5 preflight\n'
+
+printf '== Deterministic Timoni OCI artifact build ==\n'
+timoni artifact build -f "$ARTIFACT_DIR" -t preflight -o "$TMP/one.oci.tar"
+timoni artifact build -f "$ARTIFACT_DIR" -t preflight -o "$TMP/two.oci.tar"
+cmp -s "$TMP/one.oci.tar" "$TMP/two.oci.tar" || fail "identical release inputs produced different OCI archives"
+sha256sum "$TMP/one.oci.tar"
+
+echo "PASS: native Timoni render, upstream chart validation, immutable Kustomize composition and reproducible OCI artifact"
+echo "Artifact directory: $ARTIFACT_DIR"

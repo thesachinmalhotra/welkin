@@ -1,0 +1,87 @@
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: openmeter
+  namespace: openmeter-system
+spec:
+  postRenderers:
+  - kustomize:
+      patches:
+      - target:
+          group: apps
+          version: v1
+          kind: Deployment
+          labelSelector: app.kubernetes.io/name=openmeter
+        patch: |-
+          apiVersion: apps/v1
+          kind: Deployment
+          metadata:
+            name: openmeter
+          spec:
+            template:
+              spec:
+                containers:
+                - name: openmeter
+                  envFrom:
+                  - secretRef:
+                      name: welkin-openmeter-runtime
+      - target:
+          group: batch
+          version: v1
+          kind: CronJob
+          name: openmeter-subscription-sync
+        patch: |-
+          apiVersion: batch/v1
+          kind: CronJob
+          metadata:
+            name: openmeter-subscription-sync
+          spec:
+            jobTemplate:
+              spec:
+                template:
+                  spec:
+                    containers:
+                    - name: subscription-sync
+                      envFrom:
+                      - secretRef:
+                          name: welkin-openmeter-runtime
+      - target:
+          group: batch
+          version: v1
+          kind: CronJob
+          name: openmeter-billing-collect-invoices
+        patch: |-
+          apiVersion: batch/v1
+          kind: CronJob
+          metadata:
+            name: openmeter-billing-collect-invoices
+          spec:
+            jobTemplate:
+              spec:
+                template:
+                  spec:
+                    containers:
+                    - name: billing-collect-invoices
+                      envFrom:
+                      - secretRef:
+                          name: welkin-openmeter-runtime
+      - target:
+          group: batch
+          version: v1
+          kind: CronJob
+          name: openmeter-billing-advance-invoices
+        patch: |-
+          apiVersion: batch/v1
+          kind: CronJob
+          metadata:
+            name: openmeter-billing-advance-invoices
+          spec:
+            jobTemplate:
+              spec:
+                template:
+                  spec:
+                    containers:
+                    - name: billing-advance-invoices
+                      envFrom:
+                      - secretRef:
+                          name: welkin-openmeter-runtime

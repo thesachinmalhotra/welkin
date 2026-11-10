@@ -21,8 +21,8 @@ The build workflow requires these GitHub Actions secrets:
 
 - `OPENMETER_API_KEY`
 - `STRIPE_API_KEY`
-- `ARCHIVE_S3_ACCESS_KEY_ID`
-- `ARCHIVE_S3_SECRET_ACCESS_KEY`
+- Kubernetes Secret `welkin-archive-s3` data keys `ARCHIVE_ACCESS_KEY_ID` and
+  `ARCHIVE_SECRET_ACCESS_KEY` (credentials scoped to the configured archive bucket).
 - `POSTGRES_USERNAME`
 - `POSTGRES_PASSWORD`
 - `POSTGRES_DATABASE`

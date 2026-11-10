@@ -34,7 +34,7 @@ Required proof: baseline event reaches Kafka + Economic; storage unavailable; di
 
 Status: IMPLEMENTED / RUNTIME UNVERIFIED.
 
-Important: current T5 implementation uses Kubernetes MinIO scale-to-zero as failure injection. This is an explicit Kubernetes Deployment lifecycle boundary; runtime certification must still execute the full evidence contract before declaring PASS.
+Important: current T5 implementation uses a test-only S3Mock Deployment scale-to-zero as failure injection. Production Welkin does not deploy or own object storage; operators provide an S3-compatible endpoint and bucket.
 
 GitHub Actions workflow expects a GitHub Environment containing `WELKIN_KUBECONFIG_B64`. `workflow_dispatch` requires the workflow to be on the default branch for normal manual dispatch.
 
