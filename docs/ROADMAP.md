@@ -21,30 +21,30 @@ Branch: `gate-2-gate-3-clean`
 Latest Welkin checkpoint: `14e9f6c` (T5-I9 outage-cleanup hardening)
 Working tree: clean.
 
-T5-I1 through T5-I9 are implemented and locally verified where runtime-independent; T5 runtime certification remains UNVERIFIED because this environment has no configured Kubernetes context.
+T5-I1 through T5-I9 are implemented and locally verified where runtime-independent; Genus E2E runtime certification remains UNVERIFIED because this environment has no configured Kubernetes context.
 
 Completed/checkpointed: Gate 1 OpenMeter smoke; Gate 2 canonicalization; Gate 3 Economic + Archive composition/evidence; durable Kafka/S3 handoff without `drop_on`; T4 consumer-group lag/offset probe implementation.
 
-T5 files: `certification-e2e/t5-archive-outage.sh`, `.github/workflows/t5-archive-outage.yaml`.
+Genus E2E files: `genus-e2e/run.sh`, `.github/workflows/genus-e2e.yaml`.
 
-## T5 — ACTIVE
+## Genus E2E — ACTIVE
 Goal: prove Object Storage outage does not destroy the canonical event or stop Economic, and Archive recovers from Kafka after storage returns.
 
 Required proof: baseline event reaches Kafka + Economic; storage unavailable; distinct event reaches Kafka; Archive lag becomes positive; Economic remains functional; event is not persisted during outage; storage restored; event persists to Parquet; lag returns to zero; evidence artifact exists.
 
 Status: IMPLEMENTED / RUNTIME UNVERIFIED.
 
-Important: current T5 implementation uses a test-only S3Mock Deployment scale-to-zero as failure injection. Production Welkin does not deploy or own object storage; operators provide an S3-compatible endpoint and bucket.
+Important: current Genus E2E implementation uses a test-only S3Mock Deployment scale-to-zero as failure injection. Production Welkin does not deploy or own object storage; operators provide an S3-compatible endpoint and bucket.
 
 GitHub Actions workflow expects a GitHub Environment containing `WELKIN_KUBECONFIG_B64`. `workflow_dispatch` requires the workflow to be on the default branch for normal manual dispatch.
 
 ## Road to production — strict order
 
-### T5 — Object Storage outage certification
+### Genus E2E — Object Storage outage certification
 ACTIVE. Obtain real runtime evidence. If failure injection needs correction, fix only T5, verify, checkpoint. Do not move forward until PASS.
 
 ### T6 — Production storage/profile hardening
-BLOCKED until T5 PASS.
+BLOCKED until Genus E2E PASS.
 Finalize production-only composition values: persistent Kafka storage; broker count/replication; storage classes/sizing; PostgreSQL persistence/backup; object-storage endpoint/bucket/retention; resource sizing; availability; production networking/ingress. Keep dev/certification profiles lightweight and do not inherit dev-only ephemeral assumptions.
 
 ### T7 — Protected release pipeline
@@ -75,7 +75,7 @@ The objective is not to build more Welkin. It is to prove and safely operate the
 ## New-chat handoff
 Paste this into a new ChatGPT session:
 
-> Continue Welkin from `docs/ROADMAP.md` and the current Git state. Treat the roadmap as the execution order and the repo as implementation source of truth. One active node at a time: finish, verify, checkpoint, then move forward. Do not restart the architecture discussion. Current active node is T5. Read Git status and relevant files first. T5 is implemented but runtime UNVERIFIED. Do not mark it PASS without fresh evidence. Do not jump to T6 until T5 is genuinely PASS.
+> Continue Welkin from `docs/ROADMAP.md` and the current Git state. Treat the roadmap as the execution order and the repo as implementation source of truth. One active node at a time: finish, verify, checkpoint, then move forward. Do not restart the architecture discussion. Current active node is Genus E2E. Read Git status and relevant files first. Genus E2E is implemented but runtime certification is pending its Actions run. Do not mark it PASS without fresh Actions evidence. Do not jump to T6 until Genus E2E is genuinely PASS.
 
 ## Git safety
 Before switching nodes: `git status --short`; inspect `git diff`; run node-specific verification; commit the node checkpoint; optionally push for remote backup. Never use destructive reset/clean commands without checking what would be lost.

@@ -39,7 +39,7 @@ printf '{"auths":{}}\n' > "$DOCKER_CONFIG/config.json"
 git diff --check
 actionlint .github/workflows/*.yaml
 while IFS= read -r script; do bash -n "$script" || fail "shell syntax failed: $script"; done \
-  < <(find certification-e2e -type f -name '*.sh' -print | sort)
+  < <(find genus-e2e -type f -name '*.sh' -print | sort)
 
 printf '== Timoni native validation and render ==\n'
 timoni bundle vet -f platform/welkin.bundle.cue
@@ -155,7 +155,7 @@ if grep -R -E -i 'minio|s3mock|bitnamilegacy|bitnami/' "$ARTIFACT_DIR"; then
 fi
 
 printf '== Native network and dependency contract ==\n'
-bash certification-e2e/t5-static-network-audit.sh
+bash genus-e2e/static-contract.sh
 
 printf '== Deterministic Timoni OCI artifact build ==\n'
 timoni artifact build -f "$ARTIFACT_DIR" -t preflight -o "$TMP/one.oci.tar"

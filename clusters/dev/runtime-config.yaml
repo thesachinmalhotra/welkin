@@ -9,8 +9,10 @@ data:
   ARCHIVE_S3_PORT: "9090"
   ARCHIVE_S3_BUCKET: welkin-archive
   ARCHIVE_S3_REGION: us-east-1
-  POSTGRES_HOST: postgres.openmeter-system.svc.cluster.local
+  POSTGRES_HOST: postgres-rw.openmeter-system.svc.cluster.local
   POSTGRES_PORT: "5432"
-  CLICKHOUSE_ADDRESS: clickhouse.openmeter-system.svc.cluster.local:9000
-  CLICKHOUSE_HOST: clickhouse.openmeter-system.svc.cluster.local
-  CLICKHOUSE_PORT: "9000"
+  POSTGRES_SECRET_NAME: postgres-app
+  CLICKHOUSE_ADDRESS: clickhouse-service.openmeter-system.svc.cluster.local:9440
+  CLICKHOUSE_HOST: clickhouse-service.openmeter-system.svc.cluster.local
+  CLICKHOUSE_PORT: "9440"
+  CLICKHOUSE_SECRET_NAME: welkin-clickhouse-auth

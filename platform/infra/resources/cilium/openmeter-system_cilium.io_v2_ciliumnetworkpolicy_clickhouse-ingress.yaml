@@ -14,5 +14,5 @@ spec:
         k8s:io.kubernetes.pod.namespace: openmeter-system
     toPorts:
     - ports:
-      - port: "9000"
+      - port: "9440"
         protocol: TCP

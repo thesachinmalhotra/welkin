@@ -1,4 +1,6 @@
-# T5 Network and Dependency Audit
+> Historical T5 network audit, updated to the current Genus E2E paths and ClickHouse TLS endpoint. The complete cross-stage findings live in [production-readiness-audit.md](production-readiness-audit.md), and runtime PASS criteria live in [genus-e2e-evidence-contract.md](genus-e2e-evidence-contract.md).
+
+# Genus E2E Network and Dependency Audit
 
 This audit closes the static part of T5-16 through T5-19. It does **not** claim
 runtime reachability; the final T5 PASS still requires the ephemeral Kind run.
@@ -74,7 +76,7 @@ Archive   --9093--> Welkin Kafka
 Archive   --configured endpoint/port--> S3-compatible object storage
 OpenMeter --9094--> Welkin Kafka (SASL/SCRAM)
 OpenMeter --5432--> Postgres
-OpenMeter --9000--> ClickHouse
+OpenMeter --9440/TLS--> ClickHouse
 ```
 
 OpenMeter uses its dedicated `openmeter-kafka` KafkaUser and cannot use the

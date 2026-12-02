@@ -1,0 +1,57 @@
+clickhouse:
+  users:
+    - name: welkin
+      hostIP: "0.0.0.0/0"
+      accessManagement: 1
+      password_secret_name: welkin-clickhouse-auth
+      grants:
+        - "GRANT ALL ON openmeter.*"
+  clusterSecret:
+    enabled: true
+    secure: true
+    auto: true
+  persistence:
+    enabled: true
+    size: 1Gi
+  settings:
+    tcp_port: 9000
+    tcp_port_secure: 9440
+    https_port: 8443
+  extraPorts:
+    - name: tcp-secure
+      containerPort: 9440
+  configurationFiles:
+    config.d/openssl.xml: |
+      <clickhouse>
+        <openSSL>
+          <server>
+            <certificateFile>/etc/clickhouse-server/config.d/server.crt</certificateFile>
+            <privateKeyFile>/etc/clickhouse-server/config.d/server.key</privateKeyFile>
+            <verificationMode>none</verificationMode>
+            <loadDefaultCAFile>true</loadDefaultCAFile>
+            <cacheSessions>true</cacheSessions>
+            <disableProtocols>sslv2,sslv3</disableProtocols>
+            <preferServerCiphers>true</preferServerCiphers>
+          </server>
+        </openSSL>
+      </clickhouse>
+    config.d/server.crt:
+      valueFrom:
+        secretKeyRef:
+          name: welkin-clickhouse-tls
+          key: tls.crt
+    config.d/server.key:
+      valueFrom:
+        secretKeyRef:
+          name: welkin-clickhouse-tls
+          key: tls.key
+  initScripts:
+    enabled: true
+    configMapName: clickhouse-init
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi

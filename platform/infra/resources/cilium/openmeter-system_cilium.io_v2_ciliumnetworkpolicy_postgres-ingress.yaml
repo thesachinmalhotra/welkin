@@ -6,7 +6,7 @@ metadata:
 spec:
   endpointSelector:
     matchLabels:
-      app.kubernetes.io/name: postgresql
+      cnpg.io/cluster: postgres
   ingress:
   - fromEndpoints:
     - matchLabels:

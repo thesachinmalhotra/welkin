@@ -1,7 +1,7 @@
 # Welkin platform Ã¢â‚¬â€ local + CI tasks.
 # Prereqs (dev): timoni, yq, kubectl, cosign, k3d/k3s (for e2e).
 
-.PHONY: lint build export-gates e2e t5-preflight
+.PHONY: lint build export-gates e2e genus-e2e-preflight
 
 # Lint the Timoni bundle (CUE package compiles + instances valid).
 lint:
@@ -19,10 +19,10 @@ export-gates: build
 	@echo "wrote gates/gate-2/collector/config.yaml from rendered bundle"
 
 # Certification gate on a k3s cluster (canonical flow + plane independence +
-# isolation assertions). See certification-e2e/run.sh.
+# isolation assertions). See genus-e2e/run.sh.
 e2e:
-	./certification-e2e/run.sh
+	./genus-e2e/run.sh
 
-# Full T5 preflight: validates the exact CI execution surface without starting CI.
-t5-preflight:
-	./certification-e2e/t5-preflight.sh
+# Full Genus E2E preflight: validates the exact CI execution surface without starting CI.
+genus-e2e-preflight:
+	./genus-e2e/preflight.sh

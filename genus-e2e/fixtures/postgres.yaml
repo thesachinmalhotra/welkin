@@ -1,0 +1,13 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: postgres
+  namespace: openmeter-system
+spec:
+  instances: 1
+  bootstrap:
+    initdb:
+      database: openmeter
+      owner: openmeter
+  storage:
+    size: 1Gi

@@ -16,6 +16,22 @@ spec:
     - ports:
       - port: "9094"
         protocol: TCP
+  - toServices:
+    - k8sService:
+        serviceName: postgres-rw
+        namespace: openmeter-system
+    toPorts:
+    - ports:
+      - port: "5432"
+        protocol: TCP
+  - toServices:
+    - k8sService:
+        serviceName: clickhouse-service
+        namespace: openmeter-system
+    toPorts:
+    - ports:
+      - port: "9440"
+        protocol: TCP
   - toFQDNs:
     - matchName: "${POSTGRES_HOST}"
     toPorts:

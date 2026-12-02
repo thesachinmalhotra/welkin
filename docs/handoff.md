@@ -7,14 +7,14 @@ This file is a pointer, not an independent architecture or execution source.
 - `AGENTS.md` — repository operating rules and ownership boundaries.
 - Linear project document **Dectwo** — current audit register, priorities,
   implementation evidence, and session ledger.
-- `docs/t5-evidence-contract.md` — exact runtime claims T5 is allowed to make.
-- `docs/t5-runtime-matrix.md` — pinned certification versions.
-- `docs/t5-audit-status.md` — upstream-convergence audit history.
+- `docs/genus-e2e-evidence-contract.md` — exact runtime claims T5 is allowed to make.
+- `docs/genus-e2e-runtime-matrix.md` — pinned certification versions.
+- `docs/t5-audit-status.md` — historical T5 continuity; `docs/production-readiness-audit.md` — canonical three-stage audit record.
 
 ## Security boundary
 
 The signed OCI artifact contains product configuration, not credentials.
-Runtime Secrets are provisioned by the operator or secret manager. T5 creates
+Runtime Secrets are provisioned by the operator or secret manager. Genus E2E creates
 disposable equivalents from GitHub Actions secrets after the target namespaces
 exist. Artifact authenticity is verified with keyless Cosign/OIDC. Welkin does
 not currently use SOPS; do not add an age key or decryption path unless encrypted

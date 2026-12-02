@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: clickhouse-init
+  namespace: openmeter-system
+data:
+  01-openmeter.sql: |
+    CREATE DATABASE IF NOT EXISTS openmeter;
