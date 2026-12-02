@@ -72,18 +72,22 @@ if grep -Eq 'http_client:|sqlite:' "$BUNDLE"; then
 fi
 has 'sync_response: {}' "$BUNDLE"
 
-# T5-18: stateful services are external; the product owns no bundled storage/database/broker charts.
+# T5-18: production database ownership stays external; T5 provisions disposable upstream fixtures.
 has 'kafka: {enabled: false}' "$BUNDLE"
 has 'enabled: false' "$BUNDLE"
 has 'operator: install: false' "$BUNDLE"
 has 'postgres:' "$BUNDLE"
 has 'aggregation:' "$BUNDLE"
+if grep -Fq 'url:         ""' "$BUNDLE"; then fail "OpenMeter PostgreSQL URL is still an empty configured value"; fi
 has 'dependsOn: [{name: "strimzi", namespace: runtime.welkinNamespace}]' "$BUNDLE"
 has 'dependsOn: [{name: "openmeter", namespace: runtime.economicNamespace}, {name: "strimzi", namespace: runtime.welkinNamespace}]' "$BUNDLE"
-has 'dependsOn: [{name: "strimzi", namespace: runtime.welkinNamespace}]' "$BUNDLE"
 has 'name: openmeter-egress' "$POLICY"
 has 'name: postgres-ingress' "$POLICY"
 has 'name: clickhouse-ingress' "$POLICY"
+has 'cnpg.io/cluster: postgres' "$POLICY"
+has 'toServices:' "$OPENMETER_EGRESS"
+has 'serviceName: postgres-rw' "$OPENMETER_EGRESS"
+has 'serviceName: clickhouse-service' "$OPENMETER_EGRESS"
 has 'matchName: "${POSTGRES_HOST}"' "$POLICY"
 has 'matchName: "${CLICKHOUSE_HOST}"' "$POLICY"
 has 'matchName: "${ARCHIVE_S3_HOST}"' "$POLICY"
@@ -101,15 +105,21 @@ has 'postBuild:' "$FLUX"
 has 'name: welkin-runtime' "$ROOT/clusters/dev/runtime-config.yaml"
 has 'postRenderers:' "$ROOT/platform/release/apps/patches/openmeter-post-renderers.yaml"
 has 'kubectl apply -f clusters/dev/runtime-config.yaml' "$WORKFLOW"
-has 'create secret generic welkin-openmeter-runtime' "$WORKFLOW"
+has 'helm upgrade --install cnpg cnpg/cloudnative-pg --version 0.29.2' "$WORKFLOW"
+has 'helm upgrade --install clickhouse altinity/clickhouse --version 0.3.13' "$WORKFLOW"
+has 'kubectl apply -f certification-e2e/fixtures/postgres.yaml' "$WORKFLOW"
+has 'certification-e2e/fixtures/clickhouse-values.yaml' "$WORKFLOW"
 has 'create secret generic welkin-openmeter-token' "$WORKFLOW"
+if grep -Eq 'secrets\.(OPENMETER_API_KEY|STRIPE_API_KEY|POSTGRES_USERNAME|POSTGRES_PASSWORD|POSTGRES_DATABASE|POSTGRES_ADMIN_PASSWORD)' "$WORKFLOW"; then
+  fail "T5 still depends on manually provisioned GitHub database/billing secrets"
+fi
 runtime_config_line=$(grep -nF 'kubectl apply -f clusters/dev/runtime-config.yaml' "$WORKFLOW" | cut -d: -f1)
 flux_config_line=$(grep -nF 'kubectl apply -f clusters/dev/kustomization.yaml' "$WORKFLOW" | cut -d: -f1)
 foundation_ready_line=$(grep -nF 'wait --for=condition=Ready kustomization/welkin-foundation' "$WORKFLOW" | cut -d: -f1)
-runtime_secret_line=$(grep -nF 'create secret generic welkin-openmeter-runtime' "$WORKFLOW" | cut -d: -f1)
+postgres_fixture_line=$(grep -nF 'kubectl apply -f certification-e2e/fixtures/postgres.yaml' "$WORKFLOW" | cut -d: -f1)
 apps_ready_line=$(grep -nF 'wait --for=condition=Ready kustomization/welkin-apps' "$WORKFLOW" | cut -d: -f1)
 [[ "$runtime_config_line" -lt "$flux_config_line" ]] || fail "runtime ConfigMap is not applied before Flux Kustomizations"
-[[ "$foundation_ready_line" -lt "$runtime_secret_line" && "$runtime_secret_line" -lt "$apps_ready_line" ]] || fail "OpenMeter runtime Secret is not provisioned between namespace creation and app reconciliation"
+[[ "$foundation_ready_line" -lt "$postgres_fixture_line" && "$postgres_fixture_line" -lt "$apps_ready_line" ]] || fail "upstream database fixtures are not ready before application reconciliation"
 if grep -Eq 'sops-age|SOPS_AGE_KEY|SOPS_AGE_RECIPIENT|decryption:' "$WORKFLOW" "$FLUX"; then
   fail "unused SOPS bootstrap remains without encrypted resources or Flux decryption"
 fi
@@ -155,15 +165,32 @@ fi
 [[ ! -e "$ROOT/platform/infra/cue.mod" ]] || fail "vendored Timoni schemas remain"
 [[ ! -e "$ROOT/platform/infra/timoni.cue" ]] || fail "custom Timoni infra module remains"
 has 'fluxModuleDigest' "$BUNDLE"
-has 'helmValuesFrom:' "$BUNDLE"
+if grep -Fq 'welkin-openmeter-ca-values' "$BUNDLE"; then fail "OpenMeter references an unprovisioned CA values ConfigMap"; fi
 has 'digest: sha256:' "$ROOT/platform/release/foundation/patches"
 has 'digest: sha256:' "$ROOT/platform/release/apps/patches"
 
-# T5-27: OpenMeter credentials are injected from a runtime Secret, never Helm values.
-has 'welkin-openmeter-runtime' "$ROOT/platform/release/apps/patches/openmeter-post-renderers.yaml"
+# T5-27: OpenMeter consumes operator-generated credentials through native Pod Secret references.
+has 'POSTGRES_URL' "$ROOT/platform/release/apps/patches/openmeter-post-renderers.yaml"
+has 'key: uri' "$ROOT/platform/release/apps/patches/openmeter-post-renderers.yaml"
+has 'AGGREGATION_CLICKHOUSE_PASSWORD' "$ROOT/platform/release/apps/patches/openmeter-post-renderers.yaml"
+has 'key: password' "$ROOT/platform/release/apps/patches/openmeter-post-renderers.yaml"
+has 'AGGREGATION_CLICKHOUSE_ADDRESS' "$ROOT/platform/release/apps/patches/openmeter-post-renderers.yaml"
+has 'AGGREGATION_CLICKHOUSE_TLS' "$ROOT/platform/release/apps/patches/openmeter-post-renderers.yaml"
 has 'saslPassword:' "$BUNDLE"
-has 'password: ""' "$BUNDLE"
-has 'url:         ""' "$BUNDLE"
+if grep -Fq 'welkin-openmeter-runtime' "$ROOT/platform/release/apps/patches/openmeter-post-renderers.yaml"; then
+  fail "legacy aggregate runtime Secret injection remains"
+fi
+has 'POSTGRES_SECRET_NAME: postgres-app' "$ROOT/clusters/dev/runtime-config.yaml"
+has 'CLICKHOUSE_SECRET_NAME: welkin-clickhouse-auth' "$ROOT/clusters/dev/runtime-config.yaml"
+
+# T5-29: the certification databases are provisioned by their upstream operators.
+has 'apiVersion: postgresql.cnpg.io/v1' "$ROOT/certification-e2e/fixtures/postgres.yaml"
+has 'kind: Cluster' "$ROOT/certification-e2e/fixtures/postgres.yaml"
+has 'database: openmeter' "$ROOT/certification-e2e/fixtures/postgres.yaml"
+has 'owner: openmeter' "$ROOT/certification-e2e/fixtures/postgres.yaml"
+has 'password_secret_name: welkin-clickhouse-auth' "$ROOT/certification-e2e/fixtures/clickhouse-values.yaml"
+has 'initScripts:' "$ROOT/certification-e2e/fixtures/clickhouse-values.yaml"
+has 'CREATE DATABASE IF NOT EXISTS openmeter' "$ROOT/certification-e2e/fixtures/clickhouse-init.yaml"
 
 # T5-28: deprecated object storage and Bitnami legacy images are absent from active product/deployment inputs.
 for path in "$ROOT/platform" "$ROOT/clusters" "$ROOT/.github/workflows" \
