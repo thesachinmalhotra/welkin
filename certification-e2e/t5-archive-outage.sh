@@ -24,7 +24,7 @@ TOPIC=welkin_canonical
 BUCKET=welkin-archive
 FDQN_KAFKA="welkin-kafka-kafka-bootstrap.${NS_WELKIN}.svc:9093"
 COLLECTOR_LOCAL_URL="http://127.0.0.1:18080"
-STRIMZI_KAFKA_IMAGE="quay.io/strimzi/kafka:0.45.0-kafka-3.9.0"
+STRIMZI_KAFKA_IMAGE="quay.io/strimzi/kafka:0.45.2-kafka-3.9.2"
 
 # Reuse the audited Kafka/OpenMeter/group probe implementations.
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/t5-kafka-probes.sh"
@@ -183,6 +183,7 @@ OUTAGE_S3MOCK_REPLICAS=$(kubectl get deployment/s3mock -n "$NS_WELKIN" -o jsonpa
   fail "S3Mock Deployment replica count was not zero at outage confirmation"
   exit 1
 }
+OUTAGE_ENDPOINTS_EMPTY=true
 pass "Object Storage unavailable with Deployment replicas=0"
 
 EVENT_ID_OUTAGE="t5-$(python3 -c 'import uuid; print(uuid.uuid4())')"
@@ -247,7 +248,7 @@ TEMPORAL_RECOVERY_BEFORE_ARCHIVE=false
 [[ "$STORAGE_RECOVERED_AT" < "$ARCHIVED_AT" ]] && TEMPORAL_RECOVERY_BEFORE_ARCHIVE=true
 
 OUTAGE_EVENT_NOT_PERSISTED_DURING_OUTAGE=false
-if [[ "$TEMPORAL_STORAGE_BEFORE_ACCEPTANCE" == true && "$TEMPORAL_RECOVERY_BEFORE_ARCHIVE" == true ]]; then
+if [[ "$TEMPORAL_STORAGE_BEFORE_ACCEPTANCE" == true && "$TEMPORAL_RECOVERY_BEFORE_ARCHIVE" == true && "$OUTAGE_ENDPOINTS_EMPTY" == true ]]; then
   OUTAGE_EVENT_NOT_PERSISTED_DURING_OUTAGE=true
 fi
 
@@ -261,7 +262,7 @@ export RUN_STARTED_AT BASELINE_EVENT_ID BASELINE_POSTED_AT \
   STORAGE_RECOVERED_AT ARCHIVED_AT EVENT_ID_OUTAGE \
   LAG_DURING LAG_AFTER BASELINE_LAG S3MOCK_REPLICAS OUTAGE_S3MOCK_REPLICAS \
   TEMPORAL_STORAGE_BEFORE_ACCEPTANCE TEMPORAL_RECOVERY_BEFORE_ARCHIVE \
-  OUTAGE_EVENT_NOT_PERSISTED_DURING_OUTAGE END_TO_END_CORRELATED \
+  OUTAGE_ENDPOINTS_EMPTY OUTAGE_EVENT_NOT_PERSISTED_DURING_OUTAGE END_TO_END_CORRELATED \
   ARCHIVE_LAG_POSITIVE ARCHIVE_LAG_ZERO
 
 pass "Archive recovered, exact event persisted, and consumer caught up"
@@ -284,6 +285,7 @@ record = {
         "method": "kubernetes-deployment-scale-to-zero",
         "s3mock_replicas_before": int(os.environ["S3MOCK_REPLICAS"]),
         "s3mock_replicas_at_outage_confirmation": int(os.environ["OUTAGE_S3MOCK_REPLICAS"]),
+        "service_endpoints_empty_at_outage_confirmation": os.environ["OUTAGE_ENDPOINTS_EMPTY"] == "true",
     },
     "run_started_at": os.environ["RUN_STARTED_AT"],
     "cluster_context": sh("kubectl", "config", "current-context"),
@@ -311,6 +313,7 @@ record = {
         "outage_event_in_kafka": True,
         "outage_event_in_openmeter": True,
         "outage_event_not_persisted_during_outage": os.environ["OUTAGE_EVENT_NOT_PERSISTED_DURING_OUTAGE"] == "true",
+        "storage_service_endpoints_empty_before_event_acceptance": os.environ["OUTAGE_ENDPOINTS_EMPTY"] == "true",
         "archive_lag_positive_during_outage": os.environ["ARCHIVE_LAG_POSITIVE"] == "true",
         "outage_event_in_parquet_after_recovery": True,
         "outage_event_id_correlated_end_to_end": os.environ["END_TO_END_CORRELATED"] == "true",

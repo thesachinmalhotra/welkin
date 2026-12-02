@@ -19,4 +19,19 @@ spec:
   - toEntities:
     - cilium-health
     - host
-  endpointSelector: {}
+  endpointSelector:
+    matchExpressions:
+    - key: io.kubernetes.pod.namespace
+      operator: In
+      values:
+      - welkin-system
+      - openmeter-system
+    - key: app.kubernetes.io/name
+      operator: In
+      values:
+      - openmeter-collector
+      - welkin-economic
+      - welkin-archive
+      - openmeter
+      - postgresql
+      - clickhouse

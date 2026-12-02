@@ -25,7 +25,9 @@
 - Artifact publication must produce an immutable identity that Flux can consume.
 - Flux reconciliation must tolerate or explicitly order CRDs/controllers before
   their custom resources without ArtifactGenerator.
-- SOPS encryption and Flux decryption must retain their trust boundary.
+- Runtime credentials stay outside the signed artifact. Use SOPS only if
+  encrypted manifests are actually packaged and Flux decryption is configured;
+  otherwise remove unused age-key bootstrap and keep Secrets operator-managed.
 - T5 must inspect the artifact Flux receives and must not rebuild it.
 - Archive-outage evidence must prove both non-persistence during outage and
   persistence after recovery.

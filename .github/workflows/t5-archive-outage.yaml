@@ -16,7 +16,7 @@ jobs:
     name: T5 object-storage outage and recovery
     runs-on: ubuntu-24.04
     timeout-minutes: 150
-    # T5 runtime matrix: Kubernetes 1.32.8 / Cilium 1.17.16 / Flux 2.7.5 / Strimzi 0.45.0 / Kafka 3.9.0
+    # T5 runtime matrix: Kubernetes 1.32.8 / Cilium 1.17.16 / Flux 2.7.5 / Strimzi 0.45.2 / Kafka 3.9.2
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
@@ -76,12 +76,23 @@ jobs:
 
       - name: Configure Flux and reconcile the pinned artifact
         env:
-          SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OPENMETER_API_KEY: ${{ secrets.OPENMETER_API_KEY }}
+          STRIPE_API_KEY: ${{ secrets.STRIPE_API_KEY }}
+          POSTGRES_USERNAME: ${{ secrets.POSTGRES_USERNAME }}
+          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+          POSTGRES_DATABASE: ${{ secrets.POSTGRES_DATABASE }}
+          POSTGRES_ADMIN_PASSWORD: ${{ secrets.POSTGRES_ADMIN_PASSWORD }}
           ARTIFACT: oci://ghcr.io/${{ github.repository_owner }}/welkin-manifests
         run: |
           set -euo pipefail
-          kubectl -n flux-system create secret generic sops-age --from-literal=age.agekey="$SOPS_AGE_KEY" --dry-run=client -o yaml | kubectl apply -f -
+          kubectl apply -f clusters/dev/runtime-config.yaml
+          : "${OPENMETER_API_KEY:?missing OPENMETER_API_KEY secret}"
+          : "${STRIPE_API_KEY:?missing STRIPE_API_KEY secret}"
+          : "${POSTGRES_USERNAME:?missing POSTGRES_USERNAME secret}"
+          : "${POSTGRES_PASSWORD:?missing POSTGRES_PASSWORD secret}"
+          : "${POSTGRES_DATABASE:?missing POSTGRES_DATABASE secret}"
+          : "${POSTGRES_ADMIN_PASSWORD:?missing POSTGRES_ADMIN_PASSWORD secret}"
           echo "$GITHUB_TOKEN" | timoni registry login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           DIGEST=$(timoni artifact digest "$ARTIFACT:${{ github.sha }}" --output json | jq -er '.digest')
           [[ "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
@@ -90,6 +101,16 @@ jobs:
           kubectl -n flux-system wait --for=condition=ready ocirepository/welkin --timeout=180s
           kubectl apply -f clusters/dev/kustomization.yaml
           kubectl -n flux-system wait --for=condition=Ready kustomization/welkin-foundation --timeout=900s
+          kubectl -n openmeter-system create secret generic welkin-openmeter-runtime \
+            --from-literal=STRIPE_API_KEY="$STRIPE_API_KEY" \
+            --from-literal=POSTGRES_USERNAME="$POSTGRES_USERNAME" \
+            --from-literal=POSTGRES_PASSWORD="$POSTGRES_PASSWORD" \
+            --from-literal=POSTGRES_DATABASE="$POSTGRES_DATABASE" \
+            --from-literal=POSTGRES_ADMIN_PASSWORD="$POSTGRES_ADMIN_PASSWORD" \
+            --dry-run=client -o yaml | kubectl apply -f -
+          kubectl -n welkin-system create secret generic welkin-openmeter-token \
+            --from-literal=OPENMETER_API_KEY="$OPENMETER_API_KEY" \
+            --dry-run=client -o yaml | kubectl apply -f -
           kubectl apply -f certification-e2e/fixtures/storage.yaml
           kubectl -n welkin-system create secret generic welkin-archive-s3 \
             --from-literal=ARCHIVE_ACCESS_KEY_ID=welkin-test \

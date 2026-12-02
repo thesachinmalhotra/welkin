@@ -18,8 +18,16 @@ has(){ grep -R -Fq -- "$1" "$2" || fail "missing '$1' in ${2#$ROOT/}"; }
 
 # T5-16: workload default-deny excludes Kyverno and covers only Welkin workloads.
 DENY="$POLICY/cilium.io_v2_ciliumclusterwidenetworkpolicy_default-deny-welkin-workloads.yaml"
+BASE="$POLICY/cilium.io_v2_ciliumclusterwidenetworkpolicy_allow-base-dns-and-api.yaml"
 has 'welkin-system' "$DENY"
 has 'openmeter-system' "$DENY"
+has 'app.kubernetes.io/name' "$DENY"
+has 'welkin-system' "$BASE"
+has 'openmeter-system' "$BASE"
+has 'app.kubernetes.io/name' "$BASE"
+if grep -Fq 'endpointSelector: {}' "$BASE"; then
+  fail "baseline DNS/API egress policy still selects every cluster endpoint"
+fi
 if grep -A12 'values:' "$DENY" | grep -Fq 'kyverno'; then
   fail "Kyverno namespace entered workload default-deny scope"
 fi
@@ -28,6 +36,11 @@ has 'namespace: "kyverno"' "$BUNDLE"
 # T5-17: one Strimzi cluster has isolated TLS and SASL_SSL listeners with ACL enforcement.
 has 'port: 9093' "$STRIMZI_KAFKA"
 has 'port: 9094' "$STRIMZI_KAFKA"
+has 'networkPolicyPeers:' "$STRIMZI_KAFKA"
+has 'app.kubernetes.io/name: openmeter-collector' "$STRIMZI_KAFKA"
+has 'app.kubernetes.io/name: welkin-economic' "$STRIMZI_KAFKA"
+has 'app.kubernetes.io/name: welkin-archive' "$STRIMZI_KAFKA"
+has 'app.kubernetes.io/name: openmeter' "$STRIMZI_KAFKA"
 has 'type: scram-sha-512' "$STRIMZI_KAFKA"
 has 'type: simple' "$STRIMZI_KAFKA"
 has 'name: om_' "$OPENMETER_USER"
@@ -47,8 +60,7 @@ if grep -Fq 'kafka_franz:' "$BUNDLE"; then
 fi
 has 'openmeter: {' "$BUNDLE"
 has 'IdempotentWrite' "$INFRA/strimzi/welkin-system_kafka.strimzi.io_v1beta2_kafkauser_welkin-collector-kafka.yaml"
-has 'port: "9093"' "$POLICY"
-has 'port: "9094"' "$POLICY"
+[[ ! -e "$POLICY/welkin-system_cilium.io_v2_ciliumnetworkpolicy_kafka-ingress.yaml" ]] || fail "duplicate Cilium Kafka ingress policy remains"
 has 'app.kubernetes.io/name: openmeter-collector' "$POLICY"
 has 'app.kubernetes.io/name: welkin-archive' "$POLICY"
 has 'app.kubernetes.io/name: welkin-economic' "$POLICY"
@@ -88,6 +100,19 @@ has 'name: welkin-apps' "$FLUX"
 has 'postBuild:' "$FLUX"
 has 'name: welkin-runtime' "$ROOT/clusters/dev/runtime-config.yaml"
 has 'postRenderers:' "$ROOT/platform/release/apps/patches/openmeter-post-renderers.yaml"
+has 'kubectl apply -f clusters/dev/runtime-config.yaml' "$WORKFLOW"
+has 'create secret generic welkin-openmeter-runtime' "$WORKFLOW"
+has 'create secret generic welkin-openmeter-token' "$WORKFLOW"
+runtime_config_line=$(grep -nF 'kubectl apply -f clusters/dev/runtime-config.yaml' "$WORKFLOW" | cut -d: -f1)
+flux_config_line=$(grep -nF 'kubectl apply -f clusters/dev/kustomization.yaml' "$WORKFLOW" | cut -d: -f1)
+foundation_ready_line=$(grep -nF 'wait --for=condition=Ready kustomization/welkin-foundation' "$WORKFLOW" | cut -d: -f1)
+runtime_secret_line=$(grep -nF 'create secret generic welkin-openmeter-runtime' "$WORKFLOW" | cut -d: -f1)
+apps_ready_line=$(grep -nF 'wait --for=condition=Ready kustomization/welkin-apps' "$WORKFLOW" | cut -d: -f1)
+[[ "$runtime_config_line" -lt "$flux_config_line" ]] || fail "runtime ConfigMap is not applied before Flux Kustomizations"
+[[ "$foundation_ready_line" -lt "$runtime_secret_line" && "$runtime_secret_line" -lt "$apps_ready_line" ]] || fail "OpenMeter runtime Secret is not provisioned between namespace creation and app reconciliation"
+if grep -Eq 'sops-age|SOPS_AGE_KEY|SOPS_AGE_RECIPIENT|decryption:' "$WORKFLOW" "$FLUX"; then
+  fail "unused SOPS bootstrap remains without encrypted resources or Flux decryption"
+fi
 
 # T5-20: Kafka probe structurally compares the top-level CloudEvent id.
 has 'message.get("id") == event_id' "$ROOT/certification-e2e/run.sh"
@@ -110,6 +135,8 @@ has '--address 127.0.0.1' "$T5_ARCHIVE"
 # T5-24/25: outage injection and recovery use a test-only S3Mock Deployment, not a HelmRelease.
 has 'wait_until 30 s3mock_down' "$T5_ARCHIVE"
 has 'wait_until 90 s3mock_up' "$T5_ARCHIVE"
+has 'OUTAGE_ENDPOINTS_EMPTY=true' "$T5_ARCHIVE"
+has 'storage_service_endpoints_empty_before_event_acceptance' "$T5_ARCHIVE"
 has 'trap cleanup EXIT' "$T5_ARCHIVE"
 if grep -Eq 'helmrelease/|suspend' "$T5_ARCHIVE"; then
   fail "test-only object storage outage still mutates Flux desired state"

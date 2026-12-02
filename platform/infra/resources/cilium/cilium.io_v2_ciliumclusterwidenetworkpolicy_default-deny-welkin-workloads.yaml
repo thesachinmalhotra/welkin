@@ -11,4 +11,13 @@ spec:
       values:
       - welkin-system
       - openmeter-system
+    - key: app.kubernetes.io/name
+      operator: In
+      values:
+      - openmeter-collector
+      - welkin-economic
+      - welkin-archive
+      - openmeter
+      - postgresql
+      - clickhouse
   ingress: []

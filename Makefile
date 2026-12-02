@@ -1,7 +1,7 @@
 # Welkin platform Ã¢â‚¬â€ local + CI tasks.
-# Prereqs (dev): timoni, yq, kubectl, cosign, sops, age, k3d/k3s (for e2e).
+# Prereqs (dev): timoni, yq, kubectl, cosign, k3d/k3s (for e2e).
 
-.PHONY: lint build export-gates e2e t5-preflight keys
+.PHONY: lint build export-gates e2e t5-preflight
 
 # Lint the Timoni bundle (CUE package compiles + instances valid).
 lint:
@@ -26,10 +26,3 @@ e2e:
 # Full T5 preflight: validates the exact CI execution surface without starting CI.
 t5-preflight:
 	./certification-e2e/t5-preflight.sh
-
-# Generate the age keypair used for SOPS encryption (one-time).
-keys:
-	@mkdir -p keys
-	@age-keygen -o keys/age.key 2>keys/age.pub
-	@cat keys/age.pub
-	@echo "-> store the public recipient in GitHub variable SOPS_AGE_RECIPIENT and the private key in CI/cluster secret storage"

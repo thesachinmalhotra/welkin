@@ -22,19 +22,25 @@ domains; Kyverno's Kubernetes admission path remains owned by Kyverno.
 
 ## T5-17 - Strimzi/Kafka connectivity
 
-The Welkin Kafka cluster is in `welkin-system`, so Cilium workload default-deny
-applies to it. The two application clients have explicit Cilium egress to the
-Strimzi Kafka TLS listener on TCP/9093:
+The Welkin Kafka cluster is in `welkin-system`. Strimzi owns listener NetworkPolicy
+generation, with `networkPolicyPeers` restricting the TLS listener to the three
+Welkin clients and the SASL listener to OpenMeter:
 
 | Source | Destination | Port | Purpose |
 | --- | --- | --- | --- |
 | Collector | Welkin Kafka | 9093/TCP | canonical event production |
+| Economic | Welkin Kafka | 9093/TCP | canonical event consumption |
 | Archive | Welkin Kafka | 9093/TCP | canonical event consumption |
+| OpenMeter | Welkin Kafka | 9094/TCP | OpenMeter's economic event ingestion |
 
-Strimzi 0.45's native network-policy generation remains enabled by default and
-owns the Kafka listener/control-plane policy objects. We intentionally do not
-replace that graph with hand-authored broker/operator policies. Strimzi also
-creates the network policy resources for Kafka and Entity Operator components.
+The Cilium baseline DNS/API egress and workload default-deny policies now select
+only the six application identities, not every endpoint in the cluster.
+Strimzi 0.45's native network-policy generation remains enabled. Explicit
+`networkPolicyPeers` now constrain both listeners at the upstream owner. The
+Welkin-wide Cilium default-deny selector is limited to application endpoints,
+so Strimzi brokers, ZooKeeper, operators, and Entity Operator retain the
+upstream-generated component policies without a second hand-authored policy
+graph. The duplicate Cilium Kafka ingress policy has been removed.
 
 The Kafka listener is internal + TLS, and Kafka ACLs remain separately owned by
 Strimzi `KafkaUser` resources. Cilium therefore provides the L3/L4 reachability
@@ -61,16 +67,18 @@ Strimzi + external S3-compatible object storage -> Archive
 The corresponding runtime network edges are:
 
 ```text
-Collector --8080--> OpenMete
 Collector --9093--> Welkin Kafka
+Economic  --9093--> Welkin Kafka
+Economic  --8080--> OpenMeter
 Archive   --9093--> Welkin Kafka
 Archive   --configured endpoint/port--> S3-compatible object storage
+OpenMeter --9094--> Welkin Kafka (SASL/SCRAM)
 OpenMeter --5432--> Postgres
-OpenMeter --9092--> its own internal Kafka
+OpenMeter --9000--> ClickHouse
 ```
 
-The last edge is intentionally inside `openmeter-system`; OpenMeter has no
-KafkaUser on `welkin-kafka` and no Cilium exception to the Welkin canonical bus.
+OpenMeter uses its dedicated `openmeter-kafka` KafkaUser and cannot use the
+TLS/9093 listener identities reserved for Welkin's own consumers.
 
 The base Cilium policy supplies DNS and Kubernetes API access, while the
 workload-specific policies supply only the application data-plane edges above.

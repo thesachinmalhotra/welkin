@@ -9,8 +9,8 @@ a Welkin-maintained compatibility contract.
 | Kubernetes / Kind node image | 1.32.8 | Kind node image is pinned by digest in the workflow. |
 | Cilium | 1.17.16 | Cilium 1.17.16 is the CNI selected for the T5 Kind environment. |
 | Flux CLI + controllers | 2.7.5 | The workflow installs the 2.7.5 CLI and the 2.7.5 controller manifests together. |
-| Strimzi | 0.45.0 | Strimzi 0.45.0 is the selected operator release for T5. |
-| Apache Kafka | 3.9.0 | Kafka version selected by the Strimzi 0.45 Kafka CR. |
+| Strimzi | 0.45.2 | Matches the product bundle and T5 Kafka probe image. |
+| Apache Kafka | 3.9.2 | Matches the product Kafka CR and Strimzi 0.45.2 probe image. |
 
 ## Upstream-native ownership boundary
 
@@ -49,7 +49,7 @@ recorded here as selection evidence, not as a Welkin compatibility contract.
 
 ## T5-09 / T5-10 — Strimzi ZooKeeper boundary
 
-T5 intentionally freezes Strimzi 0.45.0 with Kafka 3.9.0 and the existing
+T5 intentionally freezes Strimzi 0.45.2 with Kafka 3.9.2 and the existing
 ZooKeeper-based topology. Strimzi 0.45 identifies itself as the **last minor
 release with ZooKeeper support** and instructs users to migrate to KRaft before
 upgrading to 0.46 or newer. Strimzi 0.46 removes both ZooKeeper cluster support
@@ -65,5 +65,5 @@ Primary upstream references:
 - Flux 2.8 installation/compatibility boundary: https://v2-8.docs.fluxcd.io/flux/installation/
 - Flux 2.7.5 release: https://github.com/fluxcd/flux2/releases/tag/v2.7.5
 - Cilium 1.17 Kubernetes compatibility: https://docs.cilium.io/en/v1.17/network/kubernetes/compatibility/
-- Strimzi 0.45.0 release: https://github.com/strimzi/strimzi-kafka-operator/releases/tag/0.45.0
+- Strimzi 0.45.2 release: https://github.com/strimzi/strimzi-kafka-operator/releases/tag/0.45.2
 - Strimzi 0.46.0 release: https://github.com/strimzi/strimzi-kafka-operator/releases/tag/0.46.0

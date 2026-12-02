@@ -39,8 +39,7 @@ in the signed product artifact or a production cluster.
 
 Required CI configuration:
 
-- Repository variable `SOPS_AGE_RECIPIENT`.
-- Secrets `OPENMETER_API_KEY`, `STRIPE_API_KEY`, `ARCHIVE_ACCESS_KEY_ID`, `ARCHIVE_SECRET_ACCESS_KEY`, `POSTGRES_USERNAME`, `POSTGRES_PASSWORD`, `POSTGRES_DATABASE`, and `POSTGRES_ADMIN_PASSWORD` are operator/secret-manager inputs, not product defaults.
-- The target cluster must receive the matching SOPS age private key as `flux-system/sops-age` before reconciliation.
+- Secrets `OPENMETER_API_KEY`, `STRIPE_API_KEY`, `POSTGRES_USERNAME`, `POSTGRES_PASSWORD`, `POSTGRES_DATABASE`, and `POSTGRES_ADMIN_PASSWORD` are operator/secret-manager inputs, not product defaults.
+- T5 provisions the two runtime Secrets directly after the namespaces exist and before application reconciliation. Production operators provision the same Secrets through their cluster secret manager.
 
 Never commit a populated runtime env file or plaintext credentials.

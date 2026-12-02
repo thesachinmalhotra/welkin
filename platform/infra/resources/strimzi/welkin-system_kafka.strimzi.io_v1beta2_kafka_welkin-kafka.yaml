@@ -26,12 +26,38 @@ spec:
     - authentication:
         type: tls
       name: tls
+      networkPolicyPeers:
+      - podSelector:
+          matchLabels:
+            app.kubernetes.io/name: openmeter-collector
+        namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: welkin-system
+      - podSelector:
+          matchLabels:
+            app.kubernetes.io/name: welkin-economic
+        namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: welkin-system
+      - podSelector:
+          matchLabels:
+            app.kubernetes.io/name: welkin-archive
+        namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: welkin-system
       port: 9093
       tls: true
       type: internal
     - authentication:
         type: scram-sha-512
       name: sasl
+      networkPolicyPeers:
+      - podSelector:
+          matchLabels:
+            app.kubernetes.io/name: openmeter
+        namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: openmeter-system
       port: 9094
       tls: true
       type: internal
