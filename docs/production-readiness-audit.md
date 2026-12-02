@@ -106,7 +106,7 @@ Flux HelmRelease `valuesFrom` is also available for native chart-value injection
 
 The old workflow required manually configured GitHub secrets and failed before Flux reconciliation. It also did not install/provision the CNPG and Altinity fixtures expected by the static audit. The static audit and runtime workflow were not testing the same architecture.
 
-The replacement Genus E2E workflow is a reusable workflow called by the build pipeline after the signed artifact has been published. It provisions disposable upstream fixtures, waits for infra reconciliation, creates namespaced test credentials, and only then reconciles apps.
+Genus E2E is a job inside the build workflow, gated on successful publication and verification of the signed artifact. Keeping it in the same workflow makes the pass/fail dependency explicit and avoids a second workflow trigger. It provisions disposable upstream fixtures, waits for infra reconciliation, creates namespaced test credentials, and only then reconciles apps.
 
 ### Cilium root cause
 

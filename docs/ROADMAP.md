@@ -25,7 +25,7 @@ T5-I1 through T5-I9 are implemented and locally verified where runtime-independe
 
 Completed/checkpointed: Gate 1 OpenMeter smoke; Gate 2 canonicalization; Gate 3 Economic + Archive composition/evidence; durable Kafka/S3 handoff without `drop_on`; T4 consumer-group lag/offset probe implementation.
 
-Genus E2E files: `genus-e2e/run.sh`, `.github/workflows/genus-e2e.yaml`.
+Genus E2E files: `genus-e2e/run.sh`, `.github/workflows/build.yaml (Genus E2E job)`.
 
 ## Genus E2E — ACTIVE
 Goal: prove Object Storage outage does not destroy the canonical event or stop Economic, and Archive recovers from Kafka after storage returns.
