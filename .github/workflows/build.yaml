@@ -76,7 +76,8 @@ jobs:
         id: publish
         run: |
           set -euo pipefail
-          export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          export SOURCE_DATE_EPOCH
           VERSION="$GITHUB_REF_NAME"
           if [[ "$GITHUB_REF_TYPE" != "tag" ]]; then VERSION="0.0.0-${GITHUB_SHA:0:12}"; fi
           timoni artifact push "$ARTIFACT" \
