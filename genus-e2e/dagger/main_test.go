@@ -24,11 +24,11 @@ func TestRewriteKubeconfigRoutesThroughDaggerHostService(t *testing.T) {
 		t.Fatal(err)
 	}
 	cluster := config["clusters"].([]any)[0].(map[string]any)["cluster"].(map[string]any)
-	if got := cluster["server"]; got != "https://kube-api:6443" {
+	if got := cluster["server"]; got != "https://kubernetes:6443" {
 		t.Fatalf("server = %v, want Dagger service address", got)
 	}
-	if got := cluster["tls-server-name"]; got != "127.0.0.1" {
-		t.Fatalf("tls-server-name = %v, want 127.0.0.1", got)
+	if got := cluster["tls-server-name"]; got != "kubernetes" {
+		t.Fatalf("tls-server-name = %v, want kubernetes", got)
 	}
 	if got := cluster["certificate-authority-data"]; got != "Y2E=" {
 		t.Fatalf("CA data changed: %v", got)

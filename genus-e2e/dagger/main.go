@@ -47,8 +47,8 @@ func rewriteKubeconfig(output []byte) ([]byte, error) {
 	if err != nil || parsed.Scheme != "https" || parsed.Hostname() != "127.0.0.1" || parsed.Port() == "" {
 		return nil, fmt.Errorf("expected a loopback HTTPS Kind API endpoint, got %q", server)
 	}
-	cluster["server"] = "https://kube-api:6443"
-	cluster["tls-server-name"] = "127.0.0.1"
+	cluster["server"] = "https://kubernetes:6443"
+	cluster["tls-server-name"] = "kubernetes"
 	return json.Marshal(config)
 }
 
@@ -167,7 +167,7 @@ python3 -m venv /opt/genus-venv
 /opt/genus-venv/bin/pip install --disable-pip-version-check --no-cache-dir -r /workspace/genus-e2e/requirements.txt
 `}).
 		WithEnvVariable("PATH", "/go/bin:/usr/local/go/bin:/opt/genus-venv/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin").
-		WithServiceBinding("kube-api", api).
+		WithServiceBinding("kubernetes", api).
 		WithMountedSecret("/run/secrets/kubeconfig", config).
 		WithEnvVariable("KUBECONFIG", "/run/secrets/kubeconfig").
 		WithEnvVariable("KIND_VERSION", strings.TrimSpace(string(kindVersion))).
@@ -250,8 +250,8 @@ done < <(find /workspace/genus-e2e/chainsaw /workspace/genus-e2e/platform-smoke 
 	testContainer := preflight.WithExec([]string{
 		"chainsaw", "test", testDir,
 		"--config", "/workspace/genus-e2e/chainsaw/config.yaml",
-		"--kube-server", "https://kube-api:6443",
-		"--kube-tls-server-name", "127.0.0.1",
+		"--kube-server", "https://kubernetes:6443",
+		"--kube-tls-server-name", "kubernetes",
 		"--report-format", "JUNIT-STEP",
 		"--report-name", "chainsaw-junit",
 		"--report-path", "/tmp",
