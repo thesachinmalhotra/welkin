@@ -70,6 +70,10 @@ validate_flux_stage() {
 # Validate each stage against the API server after its required CRDs exist,
 # before allowing Flux to reconcile that stage for real.
 apply_flux_stage 1 true
+# Server-side dry-run validates Namespace objects but does not persist them.
+# Apply the signed artifact's namespace prerequisites first so namespaced
+# HelmReleases in this same foundation stage can be validated by the API.
+kubectl apply --server-side --field-manager=kustomize-controller -k /tmp/welkin-artifact/foundation/namespaces
 validate_flux_stage welkin-foundation foundation
 kubectl -n flux-system wait --for=condition=Ready kustomization/welkin-foundation --timeout=900s
 
