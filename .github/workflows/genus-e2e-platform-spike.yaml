@@ -1,9 +1,6 @@
 name: Genus E2E Platform Compatibility
 
 on:
-  push:
-    branches:
-      - genus-dagger-chainsaw
   workflow_dispatch:
 
 permissions:
