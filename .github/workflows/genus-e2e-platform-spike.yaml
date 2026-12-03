@@ -1,0 +1,66 @@
+name: Genus E2E Platform Compatibility
+
+on:
+  push:
+    branches: [genus-dagger-chainsaw]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  dagger-chainsaw:
+    name: Dagger + Chainsaw on GitHub Actions
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - uses: actions/setup-go@7a3fe6cf4cb3a834922a1244abfce67bcef6a0c5 # v6.2.0
+        with:
+          go-version: 1.26.8
+          cache-dependency-path: |
+            genus-e2e/dagger/go.mod
+            genus-e2e/dagger/go.sum
+
+      - name: Create disposable Kubernetes cluster
+        uses: helm/kind-action@ef37e7f390d99f746eb8b610417061a60e82a6cc # v1.14.0
+        with:
+          cluster_name: genus-platform-spike
+          node_image: kindest/node:v1.32.8@sha256:abd489f042d2b644e2d033f5c2d900bc707798d075e8186cb65e3f1367a9d5a1
+          kubectl_version: v1.32.8
+          wait: 120s
+
+      - name: Resolve Kind API endpoint
+        id: kind-api
+        shell: bash
+        run: |
+          set -euo pipefail
+          server="$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}')"
+          [[ "$server" =~ ^https://127\.0\.0\.1:([0-9]+)$ ]]
+          echo "port=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+          echo "kubeconfig=${KUBECONFIG:-$HOME/.kube/config}" >> "$GITHUB_OUTPUT"
+          go version
+
+      - name: Run Chainsaw through Dagger
+        uses: dagger/dagger-for-github@27b130bf0f79a7f6fbbbe0fbca6760dc9bb40a77 # v8.4.1
+        env:
+          KUBECONFIG: ${{ steps.kind-api.outputs.kubeconfig }}
+          KIND_API_SERVER_PORT: ${{ steps.kind-api.outputs.port }}
+          GENUS_E2E_REPORT_DIR: ${{ runner.temp }}/genus-e2e-platform
+          GENUS_E2E_TEST_DIR: /workspace/genus-e2e/platform-smoke
+        with:
+          version: v0.21.12
+          verb: run
+          workdir: genus-e2e/dagger
+          args: go run .
+          enable-github-summary: true
+
+      - name: Upload platform compatibility evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: genus-e2e-platform-${{ github.sha }}
+          path: ${{ runner.temp }}/genus-e2e-platform
+          if-no-files-found: warn
+          retention-days: 14

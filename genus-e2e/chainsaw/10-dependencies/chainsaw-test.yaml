@@ -1,0 +1,30 @@
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: 10-disposable-dependencies
+spec:
+  steps:
+    - name: provision-cnpg-clickhouse-and-object-storage
+      try:
+        - script:
+            workDir: /workspace
+            content: bash /workspace/genus-e2e/scripts/provision-dependencies.sh
+        - assert:
+            resource:
+              apiVersion: postgresql.cnpg.io/v1
+              kind: Cluster
+              metadata:
+                name: postgres
+                namespace: openmeter-system
+              status:
+                (conditions[?type == 'Ready']):
+                  - status: 'True'
+        - assert:
+            resource:
+              apiVersion: apps/v1
+              kind: Deployment
+              metadata:
+                name: s3mock
+                namespace: welkin-system
+              status:
+                (availableReplicas > `0`): true

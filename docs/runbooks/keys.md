@@ -1,24 +1,21 @@
 # Key generation and wiring
 
-Welkin uses Cosign keyless signing with GitHub Actions OIDC; Flux verifies the artifact's workflow identity. Runtime credentials are not packaged in the signed artifact. Operators provision the required Kubernetes Secrets through their cluster secret manager; T5 creates disposable equivalents from GitHub Actions secrets.
+Welkin uses Cosign keyless signing with GitHub Actions OIDC; Flux verifies the artifact's workflow identity. Runtime credentials are not packaged in the signed artifact. Production operators provision them through their cluster secret manager.
 
-## CI credentials
+## GitHub Actions credentials
 
-The build workflow requires these GitHub Actions secrets:
+The build and Genus E2E jobs do not require manually configured OpenMeter, Stripe, PostgreSQL, ClickHouse, Kafka, or S3 credentials. The jobs use the automatically provided `GITHUB_TOKEN` with the minimum repository/package permissions required.
 
-- `OPENMETER_API_KEY`
-- `STRIPE_API_KEY`
-- Kubernetes Secret `welkin-archive-s3` data keys `ARCHIVE_ACCESS_KEY_ID` and
-  `ARCHIVE_SECRET_ACCESS_KEY` (credentials scoped to the configured archive bucket).
-- `POSTGRES_USERNAME`
-- `POSTGRES_PASSWORD`
-- `POSTGRES_DATABASE`
-- `POSTGRES_ADMIN_PASSWORD`
+Genus E2E creates disposable random credentials inside its fresh Kind cluster for PostgreSQL, ClickHouse, Kafka, OpenMeter test access, and S3Mock. These Secrets and test certificates disappear with the cluster. The only GitHub token passed into Dagger is used to create the read-only GHCR pull Secret consumed by Flux.
 
-Runtime Secrets are provisioned out-of-band and are not included in the OCI artifact or HelmRelease values.
+Production credentials remain an external secret-manager responsibility. Do not copy E2E-generated credentials into production or add them to the signed artifact.
 
 ## Verify artifact signatures
 
-No Cosign keypair is generated. GitHub Actions signs the published artifact digest using OIDC. `clusters/dev/ocirepo.yaml` constrains Flux verification to the `build.yaml` workflow identity on the `main`/`genus` branches and version tags.
+No Cosign keypair is generated. The build job signs the published artifact digest using GitHub Actions OIDC. `clusters/dev/ocirepo.yaml` constrains Flux verification to the `build.yaml` workflow identity on the `main`/`genus` branches and version tags.
 
-The artifact is consumed by digest, not a mutable tag. The T5 workflow resolves the digest for the commit tag with Timoni, substitutes it into the OCIRepository, and verifies the signature before Flux extracts the Timoni content layer.
+The build job exposes the published immutable digest as a job output. Genus E2E injects that exact digest into the `OCIRepository`, supplies the temporary `ghcr-auth` pull Secret, and lets Flux verify the signature before reconciliation. Timoni remains build-time composition; it is not installed or run in the Dagger test toolchain.
+
+## Execution
+
+GitHub Actions is the sole certification authority. Dagger provides the reproducible execution environment and Chainsaw runs Kubernetes E2E scenarios. Local execution is optional for investigation, never a requirement for certification.

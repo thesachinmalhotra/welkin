@@ -21,7 +21,7 @@ spec:
     spec:
       containers:
         - name: s3mock
-          image: adobe/s3mock:5.2.3
+          image: adobe/s3mock:5.2.3@sha256:969fd482c0f3c227f9dc072a352c5387aec606c213200ca1b236bf37fa299031
           imagePullPolicy: IfNotPresent
           env:
             - name: SPRING_PROFILES_ACTIVE

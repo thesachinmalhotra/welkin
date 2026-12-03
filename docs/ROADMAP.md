@@ -16,32 +16,27 @@ One active node at a time. Finish → verify → checkpoint → next node. Do no
 
 Truth labels: PASS = fresh evidence; UNVERIFIED = implementation exists but runtime evidence is unavailable; FAIL = evidence demonstrates a defect. Never turn UNVERIFIED into PASS by assumption.
 
-## Current state — 2026-09-03
-Branch: `gate-2-gate-3-clean`
-Latest Welkin checkpoint: `14e9f6c` (T5-I9 outage-cleanup hardening)
-Working tree: clean.
+## Current state — 2026-12-03
+Branch: `genus`.
+Active work: replace the hand-maintained Genus E2E orchestration with Dagger + Chainsaw. The implementation is in progress; no Actions runtime certification has been run for this migration.
 
-T5-I1 through T5-I9 are implemented and locally verified where runtime-independent; Genus E2E runtime certification remains UNVERIFIED because this environment has no configured Kubernetes context.
+Previously completed product composition remains the baseline: canonicalization; Economic + Archive composition; Kafka durable handoff; object-storage archive; and signed immutable OCI artifact publication. Do not modify product composition as part of the E2E migration.
 
-Completed/checkpointed: Gate 1 OpenMeter smoke; Gate 2 canonicalization; Gate 3 Economic + Archive composition/evidence; durable Kafka/S3 handoff without `drop_on`; T4 consumer-group lag/offset probe implementation.
-
-Genus E2E files: `genus-e2e/run.sh`, `.github/workflows/build.yaml (Genus E2E job)`.
+Genus E2E files: `genus-e2e/dagger/`, `genus-e2e/chainsaw/`, `genus-e2e/scripts/`, `.github/workflows/build.yaml`.
 
 ## Genus E2E — ACTIVE
-Goal: prove Object Storage outage does not destroy the canonical event or stop Economic, and Archive recovers from Kafka after storage returns.
+Goal: certify the signed Welkin artifact on a fresh Kind cluster, including infrastructure readiness, authenticated PostgreSQL and ClickHouse TLS, Kafka event integrity, the configured OpenMeter meter, Cilium policy enforcement, invalid-event rejection, and Archive recovery after object-storage failure.
 
-Required proof: baseline event reaches Kafka + Economic; storage unavailable; distinct event reaches Kafka; Archive lag becomes positive; Economic remains functional; event is not persisted during outage; storage restored; event persists to Parquet; lag returns to zero; evidence artifact exists.
+Required proof: five baseline events and two meter events reach Kafka, OpenMeter, and Parquet; the configured meter sums to 4.0; invalid CloudEvents are rejected and absent downstream; forbidden egress is denied and correlated to Hubble `POLICY_DENIED` flows; S3Mock becomes unavailable; eighty concurrent stress events are accepted while Archive lag grows; Archive remains Ready without restarting; storage returns; all 87 valid events are present in readable Parquet and Archive lag returns to zero. The evidence bundle records the artifact digest and actual observations.
 
-Status: IMPLEMENTED / RUNTIME UNVERIFIED.
+Status: Dagger + Chainsaw migration IN PROGRESS / RUNTIME UNVERIFIED. Do not claim PASS until the GitHub Actions run completes and its evidence bundle is reviewed.
 
-Important: current Genus E2E implementation uses a test-only S3Mock Deployment scale-to-zero as failure injection. Production Welkin does not deploy or own object storage; operators provide an S3-compatible endpoint and bucket.
-
-GitHub Actions workflow expects a GitHub Environment containing `WELKIN_KUBECONFIG_B64`. `workflow_dispatch` requires the workflow to be on the default branch for normal manual dispatch.
+Important: Genus E2E uses a test-only S3Mock Deployment scale-to-zero as failure injection. Production Welkin does not deploy or own object storage; operators provide an S3-compatible endpoint and bucket. Kind runs on the GitHub-hosted runner, Dagger supplies the test toolchain, and Chainsaw owns ordered Kubernetes scenarios and assertions. Local execution is not required.
 
 ## Road to production — strict order
 
 ### Genus E2E — Object Storage outage certification
-ACTIVE. Obtain real runtime evidence. If failure injection needs correction, fix only T5, verify, checkpoint. Do not move forward until PASS.
+ACTIVE. Complete the Dagger + Chainsaw migration, then obtain real GitHub Actions runtime evidence. Do not move forward until PASS.
 
 ### T6 — Production storage/profile hardening
 BLOCKED until Genus E2E PASS.
@@ -75,7 +70,7 @@ The objective is not to build more Welkin. It is to prove and safely operate the
 ## New-chat handoff
 Paste this into a new ChatGPT session:
 
-> Continue Welkin from `docs/ROADMAP.md` and the current Git state. Treat the roadmap as the execution order and the repo as implementation source of truth. One active node at a time: finish, verify, checkpoint, then move forward. Do not restart the architecture discussion. Current active node is Genus E2E. Read Git status and relevant files first. Genus E2E is implemented but runtime certification is pending its Actions run. Do not mark it PASS without fresh Actions evidence. Do not jump to T6 until Genus E2E is genuinely PASS.
+> Continue Welkin from `docs/ROADMAP.md` and the current Git state. Treat the roadmap as the execution order and the repo as implementation source of truth. One active node at a time: finish, verify, checkpoint, then move forward. Do not restart the architecture discussion. Current active node is the Genus E2E Dagger + Chainsaw migration. Read Git status and relevant files first. Do not modify product composition. GitHub Actions is the certification authority; local execution is not required. Do not mark Genus E2E PASS without fresh Actions evidence. Do not jump to T6 until Genus E2E is genuinely PASS.
 
 ## Git safety
 Before switching nodes: `git status --short`; inspect `git diff`; run node-specific verification; commit the node checkpoint; optionally push for remote backup. Never use destructive reset/clean commands without checking what would be lost.

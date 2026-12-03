@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: genus-dagger-chainsaw-smoke
+  namespace: default
+data:
+  execution: github-actions
+  orchestrator: dagger
+  test-runner: chainsaw
