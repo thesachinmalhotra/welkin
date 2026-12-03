@@ -27,6 +27,8 @@ The Dagger toolchain image is pinned by digest. Chainsaw is installed from its p
 | Kubernetes / Kind node | 1.32.8 | Fresh ephemeral cluster; node image pinned by digest |
 | Cilium | 1.17.16 | CNI, policy enforcement, Hubble Relay |
 | Flux | 2.8.0 | OCI source and staged reconciliation |
+
+Flux is pinned to 2.8.0 because its source-controller v1.8.0 supports Cosign v3 OCI bundles. The previous 2.7.5/source-controller v1.7.4 verifier only used Cosign v2 image-signature lookup and reported `no signatures found` for the keyless artifact published by Timoni.
 | Strimzi | 0.45.2 | Kafka operator and KafkaUsers |
 | Kafka | 3.9.2 | Canonical event log |
 | CloudNativePG chart | 0.29.2 | Disposable PostgreSQL fixture |
