@@ -113,32 +113,48 @@ print(f"accepted {len(accepted)} events at concurrency {workers}")
 PY
 }
 probe_denied() {
-  local label=$1 host=$2 port=$3 pod output cmd
+  local label=$1 ips=$2 port=$3 pod output cmd
   pod="genus-deny-$label-$(date +%s)"
-  cmd="echo PROBE_STARTED; if nc -z -w 5 '$host' '$port'; then echo PROBE_CONNECTED; exit 0; else echo PROBE_BLOCKED; exit 42; fi"
+  cmd="echo PROBE_STARTED; for ip in $ips; do if nc -z -w 5 \"\$ip\" '$port'; then echo PROBE_CONNECTED:\$ip; exit 0; fi; done; echo PROBE_BLOCKED; exit 42"
   if output="$(kubectl run "$pod" --rm -i --quiet --restart=Never -n "$NS_ECON" \
       --labels=app.kubernetes.io/name=openmeter --image=busybox:1.36.1 --command -- sh -c "$cmd" 2>&1)"; then
-    fail "OpenMeter unexpectedly reached $host:$port"
+    fail "OpenMeter unexpectedly reached $label backend on port $port"
   fi
   echo "$output" >"$GENUS_E2E_ARTIFACT_DIR/$label-network.log"
   grep -q PROBE_BLOCKED <<<"$output" || fail "network probe did not reach its policy assertion"
-  pass "OpenMeter egress denied to $host:$port"
+  pass "OpenMeter egress denied to $label backend IPs on port $port"
 }
 hubble_denies() {
-  kubectl exec -n kube-system deploy/hubble-relay -- hubble observe --server localhost:80 --since 2m \
-    --from-namespace "$NS_ECON" --verdict DROPPED -o json >"$GENUS_E2E_ARTIFACT_DIR/hubble-dropped.jsonl"
-  python3 - "$GENUS_E2E_ARTIFACT_DIR/hubble-dropped.jsonl" <<'PY'
+  local cilium_pods pod
+  read -r -a cilium_pods <<<"$(kubectl get pods -n kube-system -l k8s-app=cilium -o jsonpath='{.items[*].metadata.name}')"
+  [[ "${#cilium_pods[@]}" -gt 0 ]] || fail "Cilium agent pods not found for Hubble CLI"
+  : >"$GENUS_E2E_ARTIFACT_DIR/hubble-s3-dropped.jsonl"
+  : >"$GENUS_E2E_ARTIFACT_DIR/hubble-kafka-dropped.jsonl"
+  for pod in "${cilium_pods[@]}"; do
+    kubectl exec -n kube-system "$pod" -- hubble observe --since 5m \
+      --from-namespace "$NS_ECON" --verdict DROPPED --port 9090 -o json >>"$GENUS_E2E_ARTIFACT_DIR/hubble-s3-dropped.jsonl"
+    kubectl exec -n kube-system "$pod" -- hubble observe --since 5m \
+      --from-namespace "$NS_ECON" --verdict DROPPED --port 9093 -o json >>"$GENUS_E2E_ARTIFACT_DIR/hubble-kafka-dropped.jsonl"
+  done
+  python3 - "$GENUS_E2E_ARTIFACT_DIR/hubble-s3-dropped.jsonl" "$GENUS_E2E_ARTIFACT_DIR/hubble-kafka-dropped.jsonl" "$S3_BACKEND_IPS" "$KAFKA_BACKEND_IPS" <<'PY'
 import json,sys
-ports=set()
-for line in open(sys.argv[1]):
-    try: flow=json.loads(line)
-    except json.JSONDecodeError: continue
-    dest=flow.get("destination") or {}
-    if dest.get("port") is not None: ports.add(int(dest["port"]))
-missing={9090,9093}-ports
-if missing: raise SystemExit(f"missing Hubble DROPPED flows for {sorted(missing)}")
+for path,ips,port in ((sys.argv[1],set(sys.argv[3].split(',')),9090),(sys.argv[2],set(sys.argv[4].split(',')),9093)):
+    matched=False
+    for line in open(path):
+        try: item=json.loads(line)
+        except json.JSONDecodeError: continue
+        flow=item.get("flow",item)
+        dest=flow.get("destination") or flow.get("Destination") or {}
+        dest_ip=dest.get("ip") or dest.get("IP") or []
+        if isinstance(dest_ip,str): dest_ip=[dest_ip]
+        dest_port=dest.get("port") or dest.get("Port")
+        verdict=flow.get("verdict") or flow.get("Verdict")
+        if str(dest_port) == str(port) and ips.intersection(dest_ip) and verdict == "DROPPED":
+            matched=True
+            break
+    if not matched: raise SystemExit(f"no Hubble DROPPED flow to expected backend IP(s) {sorted(ips)} on port {port}")
 PY
-  pass "Hubble confirmed both denied flows"
+  pass "Hubble confirmed policy drops to the S3Mock and Kafka backends"
 }
 write_evidence() {
   python3 - "$GENUS_E2E_ARTIFACT_DIR/certification.json" <<'PY'
@@ -170,8 +186,11 @@ start_openmeter || fail "OpenMeter API not reachable"
 start_s3 || fail "S3Mock not reachable"
 pass "all service preconditions ready"
 
-probe_denied s3mock s3mock.welkin-system.svc.cluster.local 9090
-probe_denied kafka welkin-kafka-kafka-bootstrap.welkin-system.svc.cluster.local 9093
+S3_BACKEND_IPS="$(kubectl get endpointslice -n "$NS_WELKIN" -l kubernetes.io/service-name=s3mock -o json | jq -r '.items[].endpoints[]?.addresses[]?' | sort -u | paste -sd, -)"
+KAFKA_BACKEND_IPS="$(kubectl get endpointslice -n "$NS_WELKIN" -l kubernetes.io/service-name=welkin-kafka-kafka-bootstrap -o json | jq -r '.items[].endpoints[]?.addresses[]?' | sort -u | paste -sd, -)"
+[[ -n "$S3_BACKEND_IPS" && -n "$KAFKA_BACKEND_IPS" ]] || fail "cannot resolve backend IPs for denied destinations"
+probe_denied s3mock "${S3_BACKEND_IPS//,/ }" 9090
+probe_denied kafka "${KAFKA_BACKEND_IPS//,/ }" 9093
 hubble_denies
 if kubectl get clusterrolebinding -o json | jq -e --arg ns "$NS_ECON" 'any(.items[]; any(.subjects[]?; .namespace==$ns))' >/dev/null; then
   fail "OpenMeter namespace has a ClusterRoleBinding"

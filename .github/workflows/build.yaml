@@ -132,7 +132,7 @@ jobs:
           config: .github/kind/genus-e2e-config.yaml
           node_image: kindest/node:v1.32.8@sha256:abd489f042d2b644e2d033f5c2d900bc707798d075e8186cb65e3f1367a9d5a1
           kubectl_version: v1.32.8
-          wait: 0
+          wait: 120s
       - name: Bootstrap Cilium
         run: |
           set -euo pipefail
