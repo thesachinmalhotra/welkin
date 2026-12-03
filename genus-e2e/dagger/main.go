@@ -134,6 +134,7 @@ func run(ctx context.Context) error {
 	}
 	suite := client.Host().Directory(filepath.Join(workspaceRoot, "genus-e2e"))
 	clusters := client.Host().Directory(filepath.Join(workspaceRoot, "clusters"))
+	platform := client.Host().Directory(filepath.Join(workspaceRoot, "platform"))
 	workflows := client.Host().Directory(filepath.Join(workspaceRoot, ".github", "workflows"))
 	config := client.SetSecret("genus-e2e-kind-kubeconfig", string(kubeconfig))
 	testDir := os.Getenv("GENUS_E2E_TEST_DIR")
@@ -144,6 +145,7 @@ func run(ctx context.Context) error {
 		From("golang:1.26.8-bookworm@sha256:abe4f87f354c4f6d7ee3fb11b241c6b6c24a32ca50a2ebcc30493a2168e14048").
 		WithDirectory("/workspace/genus-e2e", suite).
 		WithDirectory("/workspace/clusters", clusters).
+		WithDirectory("/workspace/platform", platform).
 		WithDirectory("/workspace/.github/workflows", workflows).
 		WithWorkdir("/workspace").
 		WithExec([]string{"bash", "-euc", "apt-get update && apt-get install -y --no-install-recommends bash ca-certificates curl jq openssl python3 python3-pip python3-venv shellcheck tar gzip && rm -rf /var/lib/apt/lists/*"}).
