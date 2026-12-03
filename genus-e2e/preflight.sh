@@ -6,7 +6,7 @@ cd "$ROOT"
 
 fail(){ echo "FAIL: $*" >&2; exit 1; }
 require_cmd(){ command -v "$1" >/dev/null 2>&1 || fail "required command not found: $1"; }
-has(){ grep -R -Fq -- "$1" "$2" || fail "missing '$1' in ${2#$ROOT/}"; }
+has(){ grep -R -Fq -- "$1" "$2" || fail "missing '$1' in ${2#"$ROOT"/}"; }
 
 ARTIFACT_DIR=""
 while [[ $# -gt 0 ]]; do
