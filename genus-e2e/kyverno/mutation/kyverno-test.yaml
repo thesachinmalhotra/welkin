@@ -1,0 +1,47 @@
+apiVersion: cli.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: disable-service-account-token-automount-for-welkin-workloads
+policies:
+- ../../../platform/infra/resources/kyverno/policies.kyverno.io_v1_mutatingpolicy_mutate-no-automount-sa-token.yaml
+resources:
+- resources.yaml
+results:
+- isMutatingPolicy: true
+  kind: Pod
+  policy: mutate-no-automount-sa-token
+  resources:
+  - welkin-system/workload-pod
+  patchedResources: patched-workload.yaml
+  result: pass
+- isMutatingPolicy: true
+  kind: Pod
+  policy: mutate-no-automount-sa-token
+  resources:
+  - openmeter-system/openmeter-pod
+  patchedResources: patched-openmeter.yaml
+  result: pass
+- isMutatingPolicy: true
+  kind: Pod
+  policy: mutate-no-automount-sa-token
+  resources:
+  - flux-system/flux-controller-pod
+  result: skip
+- isMutatingPolicy: true
+  kind: Pod
+  policy: mutate-no-automount-sa-token
+  resources:
+  - welkin-system/strimzi-operator-pod
+  result: skip
+- isMutatingPolicy: true
+  kind: Pod
+  policy: mutate-no-automount-sa-token
+  resources:
+  - openmeter-system/clickhouse-pod
+  result: skip
+- isMutatingPolicy: true
+  kind: Pod
+  policy: mutate-no-automount-sa-token
+  resources:
+  - default/unscoped-pod
+  result: skip

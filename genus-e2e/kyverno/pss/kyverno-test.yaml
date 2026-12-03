@@ -1,0 +1,39 @@
+apiVersion: cli.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: restricted-pss
+policies:
+- ../../../platform/infra/resources/kyverno/policies.kyverno.io_v1_validatingpolicy_require-restricted-pss.yaml
+resources:
+- resources.yaml
+results:
+- isValidatingPolicy: true
+  kind: Pod
+  policy: require-restricted-pss
+  resources:
+  - default/restricted-pod
+  result: pass
+- isValidatingPolicy: true
+  kind: Pod
+  policy: require-restricted-pss
+  resources:
+  - default/unrestricted-pod
+  result: fail
+- isValidatingPolicy: true
+  kind: Pod
+  policy: require-restricted-pss
+  resources:
+  - default/mixed-init-pod
+  result: fail
+- isValidatingPolicy: true
+  kind: Pod
+  policy: require-restricted-pss
+  resources:
+  - default/mixed-ephemeral-pod
+  result: fail
+- isValidatingPolicy: true
+  kind: Pod
+  policy: require-restricted-pss
+  resources:
+  - default/privileged-pod
+  result: fail

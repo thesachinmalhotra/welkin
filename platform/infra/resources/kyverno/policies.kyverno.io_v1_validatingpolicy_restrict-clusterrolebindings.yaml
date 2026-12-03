@@ -1,0 +1,24 @@
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: restrict-clusterrolebindings
+spec:
+  evaluation:
+    background:
+      enabled: false
+  matchConstraints:
+    resourceRules:
+    - apiGroups: [rbac.authorization.k8s.io]
+      apiVersions: [v1]
+      operations: [CREATE, UPDATE]
+      resources: [clusterrolebindings]
+  matchConditions:
+  - name: outside-platform-service-accounts
+    expression: >
+      !request.userInfo.username.startsWith('system:serviceaccount:flux-system:') &&
+      !request.userInfo.username.startsWith('system:serviceaccount:kyverno:')
+  validationActions:
+  - Audit
+  validations:
+  - expression: "false"
+    message: ClusterRoleBindings may only be created by flux-system / kyverno

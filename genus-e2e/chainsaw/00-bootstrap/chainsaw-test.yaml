@@ -1,8 +1,9 @@
 apiVersion: chainsaw.kyverno.io/v1alpha1
 kind: Test
 metadata:
-  name: 00-bootstrap
+  name: genus-e2e
 spec:
+  concurrent: false
   steps:
     - name: bootstrap-network-and-reconcile-signed-artifact
       try:
@@ -47,3 +48,173 @@ spec:
               status:
                 (conditions[?type == 'Ready']):
                   - status: 'True'
+    - name: verify-infrastructure-reconciliation
+      try:
+        - script:
+            workDir: /workspace
+            content: bash /workspace/genus-e2e/scripts/wait-for-flux-kustomization.sh welkin-infra 900
+        - assert:
+            resource:
+              apiVersion: kustomize.toolkit.fluxcd.io/v1
+              kind: Kustomization
+              metadata:
+                name: welkin-infra
+                namespace: flux-system
+              status:
+                (conditions[?type == 'Ready']):
+                  - status: 'True'
+        - assert:
+            resource:
+              apiVersion: kafka.strimzi.io/v1beta2
+              kind: Kafka
+              metadata:
+                name: welkin-kafka
+                namespace: welkin-system
+              status:
+                (conditions[?type == 'Ready']):
+                  - status: 'True'
+        - assert:
+            resource:
+              apiVersion: kafka.strimzi.io/v1beta2
+              kind: KafkaTopic
+              metadata:
+                name: welkin-canonical
+                namespace: welkin-system
+              status:
+                (conditions[?type == 'Ready']):
+                  - status: 'True'
+        - assert:
+            resource:
+              apiVersion: kafka.strimzi.io/v1beta2
+              kind: KafkaUser
+              metadata:
+                name: openmeter-kafka
+                namespace: welkin-system
+              status:
+                (conditions[?type == 'Ready']):
+                  - status: 'True'
+        - assert:
+            resource:
+              apiVersion: kafka.strimzi.io/v1beta2
+              kind: KafkaUser
+              metadata:
+                name: welkin-collector-kafka
+                namespace: welkin-system
+              status:
+                (conditions[?type == 'Ready']):
+                  - status: 'True'
+        - assert:
+            resource:
+              apiVersion: kafka.strimzi.io/v1beta2
+              kind: KafkaUser
+              metadata:
+                name: welkin-economic-kafka
+                namespace: welkin-system
+              status:
+                (conditions[?type == 'Ready']):
+                  - status: 'True'
+        - assert:
+            resource:
+              apiVersion: kafka.strimzi.io/v1beta2
+              kind: KafkaUser
+              metadata:
+                name: welkin-archive-kafka
+                namespace: welkin-system
+              status:
+                (conditions[?type == 'Ready']):
+                  - status: 'True'
+    - name: provision-disposable-dependencies
+      try:
+        - script:
+            workDir: /workspace
+            content: bash /workspace/genus-e2e/scripts/provision-dependencies.sh
+        - assert:
+            resource:
+              apiVersion: postgresql.cnpg.io/v1
+              kind: Cluster
+              metadata:
+                name: postgres
+                namespace: openmeter-system
+              status:
+                (conditions[?type == 'Ready']):
+                  - status: 'True'
+        - assert:
+            resource:
+              apiVersion: apps/v1
+              kind: Deployment
+              metadata:
+                name: s3mock
+                namespace: welkin-system
+              status:
+                (availableReplicas > `0`): true
+    - name: inject-runtime-credentials-and-test-identity
+      try:
+        - script:
+            workDir: /workspace
+            content: bash /workspace/genus-e2e/scripts/reconcile-runtime.sh
+    - name: verify-application-reconciliation
+      try:
+        - script:
+            workDir: /workspace
+            content: bash /workspace/genus-e2e/scripts/wait-for-flux-kustomization.sh welkin-apps 900
+        - assert:
+            resource:
+              apiVersion: kafka.strimzi.io/v1beta2
+              kind: KafkaUser
+              metadata:
+                name: genus-e2e-probe
+                namespace: welkin-system
+              status:
+                (conditions[?type == 'Ready']):
+                  - status: 'True'
+        - assert:
+            resource:
+              apiVersion: kustomize.toolkit.fluxcd.io/v1
+              kind: Kustomization
+              metadata:
+                name: welkin-apps
+                namespace: flux-system
+              status:
+                (conditions[?type == 'Ready']):
+                  - status: 'True'
+        - assert:
+            resource:
+              apiVersion: apps/v1
+              kind: Deployment
+              metadata:
+                name: openmeter-collector
+                namespace: welkin-system
+              status:
+                (availableReplicas > `0`): true
+        - assert:
+            resource:
+              apiVersion: apps/v1
+              kind: Deployment
+              metadata:
+                name: welkin-economic
+                namespace: welkin-system
+              status:
+                (availableReplicas > `0`): true
+        - assert:
+            resource:
+              apiVersion: apps/v1
+              kind: Deployment
+              metadata:
+                name: welkin-archive
+                namespace: welkin-system
+              status:
+                (availableReplicas > `0`): true
+        - assert:
+            resource:
+              apiVersion: apps/v1
+              kind: Deployment
+              metadata:
+                name: openmeter-api
+                namespace: openmeter-system
+              status:
+                (availableReplicas > `0`): true
+    - name: verify-data-plane-and-recovery
+      try:
+        - script:
+            workDir: /workspace
+            content: bash /workspace/genus-e2e/run.sh

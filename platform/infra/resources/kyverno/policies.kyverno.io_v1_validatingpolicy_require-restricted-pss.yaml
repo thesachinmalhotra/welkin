@@ -1,0 +1,45 @@
+# ponytail: this preserves Welkin's existing custom container baseline; it is
+# not a complete Kubernetes Restricted PSS profile. Use PSA after workload audit
+# if the full profile is required.
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: require-restricted-pss
+spec:
+  evaluation:
+    background:
+      enabled: true
+  matchConstraints:
+    resourceRules:
+    - apiGroups: [""]
+      apiVersions: [v1]
+      operations: [CREATE, UPDATE]
+      resources: [pods]
+    - apiGroups: [""]
+      apiVersions: [v1]
+      operations: [UPDATE]
+      resources: [pods/ephemeralcontainers]
+  variables:
+  - name: allContainers
+    expression: >-
+      object.spec.containers
+      + object.spec.?initContainers.orValue([])
+      + object.spec.?ephemeralContainers.orValue([])
+  validationActions:
+  - Audit
+  validations:
+  - expression: >
+      variables.allContainers.all(container,
+        has(container.securityContext) &&
+        (!has(container.securityContext.privileged) || container.securityContext.privileged == false) &&
+        has(container.securityContext.allowPrivilegeEscalation) &&
+        container.securityContext.allowPrivilegeEscalation == false &&
+        has(container.securityContext.capabilities) &&
+        has(container.securityContext.capabilities.drop) &&
+        container.securityContext.capabilities.drop.exists(capability, capability == 'ALL') &&
+        has(container.securityContext.readOnlyRootFilesystem) &&
+        container.securityContext.readOnlyRootFilesystem == true &&
+        has(container.securityContext.runAsNonRoot) &&
+        container.securityContext.runAsNonRoot == true
+      )
+    message: every regular, init, and ephemeral container must be non-privileged, disable privilege escalation, drop ALL capabilities, use a read-only root filesystem, and run as non-root

@@ -2,9 +2,11 @@
 set -euo pipefail
 
 : "${ARTIFACT_DIGEST:?build job must provide the immutable OCI digest}"
+: "${ARTIFACT:?build job must provide the OCI artifact URL}"
 : "${GITHUB_ACTOR:?GitHub actor is required for GHCR authentication}"
 : "${GITHUB_TOKEN:?GitHub token is required for GHCR authentication}"
 [[ "$ARTIFACT_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
+[[ "$ARTIFACT" == oci://* ]]
 
 helm repo add cilium https://helm.cilium.io/ --force-update
 helm repo update
@@ -35,5 +37,44 @@ awk -v digest="$ARTIFACT_DIGEST" '
 ' clusters/dev/ocirepo.yaml >/tmp/ocirepo.yaml
 kubectl apply -f /tmp/ocirepo.yaml
 kubectl -n flux-system wait --for=condition=Ready ocirepository/welkin --timeout=180s
-kubectl apply -f clusters/dev/kustomization.yaml
+
+# Pull the exact immutable artifact under test. Flux build then applies the
+# in-cluster Kustomization's real postBuild substitutions to these local files.
+mkdir -p /tmp/welkin-artifact
+flux pull artifact "${ARTIFACT}@${ARTIFACT_DIGEST}" \
+  --creds "$GITHUB_ACTOR:$GITHUB_TOKEN" --output /tmp/welkin-artifact
+
+apply_flux_stage() {
+  local target="$1" suspend="$2"
+  awk -v target="$target" -v suspend="$suspend" '
+    /^---$/ { document++; if (document == target) print; next }
+    document == target && suspend == "true" && /^spec:/ {
+      print
+      print "  suspend: true"
+      next
+    }
+    document == target {
+      print
+    }
+  ' clusters/dev/kustomization.yaml | kubectl apply -f -
+}
+
+validate_flux_stage() {
+  local name="$1" path="$2"
+  echo "==> Flux render + Kubernetes server-side schema validation: $name"
+  flux build kustomization "$name" --path "/tmp/welkin-artifact/$path" --strict-substitute |
+    kubectl apply --server-side --dry-run=server --field-manager=kustomize-controller --validate=strict -f -
+  kubectl -n flux-system patch kustomization "$name" --type=merge -p '{"spec":{"suspend":false}}'
+}
+
+# Validate each stage against the API server after its required CRDs exist,
+# before allowing Flux to reconcile that stage for real.
+apply_flux_stage 1 true
+validate_flux_stage welkin-foundation foundation
 kubectl -n flux-system wait --for=condition=Ready kustomization/welkin-foundation --timeout=900s
+
+apply_flux_stage 2 true
+validate_flux_stage welkin-infra infra
+
+apply_flux_stage 3 true
+validate_flux_stage welkin-apps apps

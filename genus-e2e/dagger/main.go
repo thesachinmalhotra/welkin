@@ -71,8 +71,12 @@ kubectl -n flux-system get ocirepository welkin -o yaml >> /tmp/genus-diagnostic
 kubectl -n flux-system get kustomization welkin-foundation welkin-infra welkin-apps -o yaml >> /tmp/genus-diagnostics.txt 2>&1 || true
 kubectl get kafka,kafkatopic,kafkauser -A -o wide >> /tmp/genus-diagnostics.txt 2>&1 || true
 kubectl get kafka,kafkatopic,kafkauser -A -o yaml >> /tmp/genus-diagnostics.txt 2>&1 || true
-kubectl get cluster,clickhouseinstallation -A -o wide >> /tmp/genus-diagnostics.txt 2>&1 || true
-kubectl get cluster,clickhouseinstallation -A -o yaml >> /tmp/genus-diagnostics.txt 2>&1 || true
+kubectl get clusters.postgresql.cnpg.io -A -o wide >> /tmp/genus-diagnostics.txt 2>&1 || true
+kubectl get clusters.postgresql.cnpg.io -A -o yaml >> /tmp/genus-diagnostics.txt 2>&1 || true
+kubectl get clickhouseinstallations.clickhouse.altinity.com -A -o wide >> /tmp/genus-diagnostics.txt 2>&1 || true
+kubectl get clickhouseinstallations.clickhouse.altinity.com -A -o yaml >> /tmp/genus-diagnostics.txt 2>&1 || true
+kubectl get validatingpolicies.policies.kyverno.io,mutatingpolicies.policies.kyverno.io -A -o wide >> /tmp/genus-diagnostics.txt 2>&1 || true
+kubectl get validatingpolicies.policies.kyverno.io,mutatingpolicies.policies.kyverno.io -A -o yaml >> /tmp/genus-diagnostics.txt 2>&1 || true
 kubectl get ciliumnetworkpolicy,ciliumclusterwidenetworkpolicy -A -o wide >> /tmp/genus-diagnostics.txt 2>&1 || true
 kubectl get ciliumnetworkpolicy,ciliumclusterwidenetworkpolicy -A -o yaml >> /tmp/genus-diagnostics.txt 2>&1 || true
 for namespace in kube-system flux-system cnpg-system welkin-system openmeter-system; do
@@ -163,6 +167,10 @@ curl -fsSL -o /tmp/flux.tgz https://github.com/fluxcd/flux2/releases/download/v2
 echo "5339d6a6f85be36238480308458c86fc9a839821a80c7a55f1baf12151b47fd6  /tmp/flux.tgz" | sha256sum -c -
 tar -xzf /tmp/flux.tgz -C /tmp flux
 install -m 0755 /tmp/flux /usr/local/bin/flux
+curl -fsSL -o /tmp/kyverno-cli.tgz https://github.com/kyverno/kyverno/releases/download/v1.19.2/kyverno-cli_v1.19.2_linux_x86_64.tar.gz
+echo "357eaf1df8bc24ddd5a73979fadeaae6a032e8710f11af264229756e4956bf4a  /tmp/kyverno-cli.tgz" | sha256sum -c -
+tar -xzf /tmp/kyverno-cli.tgz -C /tmp kyverno
+install -m 0755 /tmp/kyverno /usr/local/bin/kyverno
 python3 -m venv /opt/genus-venv
 /opt/genus-venv/bin/pip install --disable-pip-version-check --no-cache-dir -r /workspace/genus-e2e/requirements.txt
 `}).
@@ -196,6 +204,7 @@ data={
   "kind":os.environ["KIND_VERSION"],
   "go":version("go","version"),
   "chainsaw":version("chainsaw","version"),
+  "kyverno":version("kyverno","version"),
 	  "actionlint":version("actionlint","-version"),
 	  "shellcheck":version("shellcheck","--version"),
   "kubectl":version("kubectl","version","--client","--output=yaml"),
@@ -211,6 +220,8 @@ PY
 	kubectl cluster-info
     bash /workspace/genus-e2e/static-contract.sh
 chainsaw lint configuration -f /workspace/genus-e2e/chainsaw/config.yaml
+kyverno test /workspace/genus-e2e/kyverno --warnings-as-errors --require-tests
+bash /workspace/genus-e2e/scripts/check-kyverno-crb.sh
 actionlint /workspace/.github/workflows/*.yaml
 shellcheck -x /workspace/genus-e2e/run.sh /workspace/genus-e2e/probes.sh /workspace/genus-e2e/preflight.sh /workspace/genus-e2e/static-contract.sh /workspace/genus-e2e/scripts/*.sh
 while IFS= read -r test_file; do

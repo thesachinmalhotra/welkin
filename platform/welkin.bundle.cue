@@ -235,8 +235,9 @@ collectorValues: {
 		// Check upstream release notes on every chart version bump.
 		config: {
 			logger: {
-				level:  "${LOG_LEVEL:DEBUG}"
-				format: "${LOG_FORMAT:json}"
+				// `$${...}` survives Flux postBuild substitution for Benthos runtime expansion.
+				level:  "$${LOG_LEVEL:DEBUG}"
+				format: "$${LOG_FORMAT:json}"
 				static_fields: {
 					service: "openmeter-collector"
 				}
@@ -258,9 +259,9 @@ collectorValues: {
 					allowed_verbs: ["POST"]
 					timeout:       "10s"
 					sync_response: {
-						status: "${! meta(\"http_status_code\").or(\"204\") }"
+						status: "$${! meta(\"http_status_code\").or(\"204\") }"
 						headers: {
-							"Content-Type": "${! meta(\"content_type\").or(\"application/json\") }"
+							"Content-Type": "$${! meta(\"content_type\").or(\"application/json\") }"
 						}
 					}
 				}
@@ -300,7 +301,7 @@ collectorValues: {
 						catch: [{
 							log: {
 								level:          "ERROR"
-								message:        "schema validation failed due to: ${!error()}"
+								message:        "schema validation failed due to: $${!error()}"
 								fields_mapping: "root = this"
 							}
 						}, {
@@ -405,8 +406,8 @@ economicValues: {
 		}]
 		config: {
 			logger: {
-				level:  "${LOG_LEVEL:DEBUG}"
-				format: "${LOG_FORMAT:json}"
+				level:  "$${LOG_LEVEL:DEBUG}"
+				format: "$${LOG_FORMAT:json}"
 				static_fields: {service: "welkin-economic"}
 			}
 			shutdown_timeout: "10s"
@@ -434,7 +435,7 @@ economicValues: {
 			output: {
 				openmeter: {
 					url:   runtime.openmeter.url
-					token: "${OPENMETER_API_KEY}"
+					token: "$${OPENMETER_API_KEY}"
 					max_in_flight: 10
 					batching: {count: 100, period: "1s"}
 				}
@@ -481,8 +482,8 @@ archiveValues: {
 
 		config: {
 			logger: {
-				level:  "${LOG_LEVEL:DEBUG}"
-				format: "${LOG_FORMAT:json}"
+				level:  "$${LOG_LEVEL:DEBUG}"
+				format: "$${LOG_FORMAT:json}"
 				static_fields: {service: "welkin-archive"}
 			}
 			shutdown_timeout: "10s"
@@ -524,14 +525,14 @@ archiveValues: {
 			output: {
 				aws_s3: {
 					bucket:                runtime.archive.bucket
-					path:                  "events/${!timestamp_unix()}-${!uuid_v4()}.parquet"
+					path:                  "events/$${!timestamp_unix()}-$${!uuid_v4()}.parquet"
 					endpoint:              runtime.archive.endpoint
 					force_path_style_urls: runtime.archive.forcePathStyle
 					region:                runtime.archive.region
 					credentials: {
 						// Injected from the `welkin-archive-s3` Secret via envFrom.
-							id:     "${ARCHIVE_ACCESS_KEY_ID}"
-							secret: "${ARCHIVE_SECRET_ACCESS_KEY}"
+						id:     "$${ARCHIVE_ACCESS_KEY_ID}"
+						secret: "$${ARCHIVE_SECRET_ACCESS_KEY}"
 					}
 					max_in_flight: 1
 					batching: {
@@ -583,6 +584,10 @@ kyvernoValues: {
 		targetNamespace: "kyverno"
 		createNamespace: true
 		timeout:         15
+	}
+	helmValues: {
+		// The new policies.kyverno.io API is required by the platform policies.
+		crds: {install: true}
 	}
 }
 

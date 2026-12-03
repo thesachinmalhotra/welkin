@@ -1,0 +1,9 @@
+apiVersion: cli.kyverno.io/v1alpha1
+kind: UserInfo
+metadata:
+  name: outsider
+userInfo:
+  username: system:serviceaccount:default:untrusted
+  groups:
+  - system:serviceaccounts
+  - system:authenticated

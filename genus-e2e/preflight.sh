@@ -9,6 +9,7 @@ require_cmd(){ command -v "$1" >/dev/null 2>&1 || fail "required command not fou
 has(){ grep -R -Fq -- "$1" "$2" || fail "missing '$1' in ${2#"$ROOT"/}"; }
 
 ARTIFACT_DIR=""
+KUBERNETES_VERSION="1.32.8"
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --artifact-dir)
@@ -85,19 +86,27 @@ cue export -f platform/welkin.bundle.cue -e openmeterValues.helmValues --out yam
 cue export -f platform/welkin.bundle.cue -e collectorValues.helmValues --out yaml > "$TMP/collector-values.yaml"
 cue export -f platform/welkin.bundle.cue -e economicValues.helmValues --out yaml > "$TMP/economic-values.yaml"
 cue export -f platform/welkin.bundle.cue -e archiveValues.helmValues --out yaml > "$TMP/archive-values.yaml"
+cue export -f platform/welkin.bundle.cue -e kyvernoValues.helmValues --out yaml > "$TMP/kyverno-values.yaml"
 
 helm template openmeter "${OPENMETER_REPO}/${OPENMETER_CHART}" --version "$OPENMETER_VERSION" \
-  --namespace openmeter-system -f "$TMP/openmeter-values.yaml" > "$TMP/openmeter-chart.yaml"
+  --kube-version "$KUBERNETES_VERSION" --namespace openmeter-system -f "$TMP/openmeter-values.yaml" > "$TMP/openmeter-chart.yaml"
 helm template collector "${COLLECTOR_REPO}/${COLLECTOR_CHART}" --version "$COLLECTOR_VERSION" \
-  --namespace welkin-system -f "$TMP/collector-values.yaml" > "$TMP/collector-chart.yaml"
+  --kube-version "$KUBERNETES_VERSION" --namespace welkin-system -f "$TMP/collector-values.yaml" > "$TMP/collector-chart.yaml"
 helm template economic "${COLLECTOR_REPO}/${COLLECTOR_CHART}" --version "$COLLECTOR_VERSION" \
-  --namespace welkin-system -f "$TMP/economic-values.yaml" > "$TMP/economic-chart.yaml"
+  --kube-version "$KUBERNETES_VERSION" --namespace welkin-system -f "$TMP/economic-values.yaml" > "$TMP/economic-chart.yaml"
 helm template archive "${COLLECTOR_REPO}/${COLLECTOR_CHART}" --version "$COLLECTOR_VERSION" \
-  --namespace welkin-system -f "$TMP/archive-values.yaml" > "$TMP/archive-chart.yaml"
+  --kube-version "$KUBERNETES_VERSION" --namespace welkin-system -f "$TMP/archive-values.yaml" > "$TMP/archive-chart.yaml"
 helm template strimzi "${STRIMZI_REPO}/${STRIMZI_CHART}" --version "$STRIMZI_VERSION" \
-  --namespace welkin-system > "$TMP/strimzi-chart.yaml"
+  --kube-version "$KUBERNETES_VERSION" --namespace welkin-system > "$TMP/strimzi-chart.yaml"
 helm template kyverno "${KYVERNO_REPO}/${KYVERNO_CHART}" --version "$KYVERNO_VERSION" \
-  --namespace kyverno > "$TMP/kyverno-chart.yaml"
+  --kube-version "$KUBERNETES_VERSION" --namespace kyverno -f "$TMP/kyverno-values.yaml" > "$TMP/kyverno-chart.yaml"
+
+has 'app.kubernetes.io/instance: collector' "$TMP/collector-chart.yaml"
+has 'app.kubernetes.io/instance: economic' "$TMP/economic-chart.yaml"
+has 'app.kubernetes.io/instance: archive' "$TMP/archive-chart.yaml"
+has 'app.kubernetes.io/instance: openmeter' "$TMP/openmeter-chart.yaml"
+has 'name: validatingpolicies.policies.kyverno.io' "$TMP/kyverno-chart.yaml"
+has 'name: mutatingpolicies.policies.kyverno.io' "$TMP/kyverno-chart.yaml"
 
 if grep -E -i 'bitnami|altinity|bitnamilegacy' "$TMP/openmeter-chart.yaml"; then
   fail "OpenMeter chart still renders bundled or legacy stateful dependencies"

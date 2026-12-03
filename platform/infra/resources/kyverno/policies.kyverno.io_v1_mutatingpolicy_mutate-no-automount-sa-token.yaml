@@ -1,0 +1,38 @@
+apiVersion: policies.kyverno.io/v1
+kind: MutatingPolicy
+metadata:
+  name: mutate-no-automount-sa-token
+spec:
+  evaluation:
+    admission:
+      enabled: true
+    mutateExisting:
+      enabled: false
+  matchConstraints:
+    resourceRules:
+    - apiGroups: [""]
+      apiVersions: [v1]
+      operations: [CREATE, UPDATE]
+      resources: [pods]
+  matchConditions:
+  - name: welkin-application-pods-only
+    # Use the pinned Helm release labels; do not mutate Strimzi or stateful dependencies.
+    expression: >-
+      has(object.metadata.labels)
+      && 'app.kubernetes.io/instance' in object.metadata.labels
+      && (
+        (request.namespace == 'welkin-system'
+          && object.metadata.labels['app.kubernetes.io/instance'] in ['collector', 'economic', 'archive'])
+        ||
+        (request.namespace == 'openmeter-system'
+          && object.metadata.labels['app.kubernetes.io/instance'] == 'openmeter')
+      )
+  mutations:
+  - patchType: ApplyConfiguration
+    applyConfiguration:
+      expression: >
+        Object{
+          spec: Object.spec{
+            automountServiceAccountToken: false
+          }
+        }
