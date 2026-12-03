@@ -10,4 +10,4 @@ spec:
         - assert:
             file: configmap.yaml
         - script:
-            content: kubectl get nodes -o name
+            content: timeout 20s kubectl --request-timeout=15s get nodes -o name
