@@ -243,7 +243,7 @@ data={
  "artifact":{"reference":os.getenv("ARTIFACT",""),"digest":os.getenv("ARTIFACT_DIGEST","")},
  "run_id":os.environ["RUN_ID"],"started_at":os.environ["RUN_STARTED_AT"],
  "cluster_context":subprocess.check_output(["kubectl","config","current-context"],text=True).strip(),
- "environment":{"kubernetes":"1.32.8","kind_action":"v1.14.0","kind_node_image":"kindest/node:v1.32.8@sha256:abd489f042d2b644e2d033f5c2d900bc707798d075e8186cb65e3f1367a9d5a1","cilium":"1.17.16","flux":"2.7.5","strimzi":"0.45.2","kafka":"3.9.2","cnpg_chart":"0.29.2","clickhouse_chart":"0.3.13","dagger":"0.21.12","chainsaw":"0.2.15","go":"1.26.8"},
+ "environment":{"kubernetes":"1.32.8","kind_action":"v1.14.0","kind_node_image":"kindest/node:v1.32.8@sha256:abd489f042d2b644e2d033f5c2d900bc707798d075e8186cb65e3f1367a9d5a1","cilium":"1.17.16","flux":"2.8.0","kyverno":"1.19.2","kyverno_chart":"3.9.2","strimzi":"0.45.2","kafka":"3.9.2","cnpg_chart":"0.29.2","clickhouse_chart":"0.3.13","dagger":"0.21.12","chainsaw":"0.2.15","go":"1.26.8"},
  "image_digests":images,
  "load":{"baseline":len(ids(os.environ["BASELINE_IDS"])),"meter":len(ids(os.environ["METER_IDS"])),"outage":len(ids(os.environ["OUTAGE_IDS"])),"total":len(ids(os.environ["ALL_EVENT_IDS_FILE"])),"concurrency":8},
  "event_ids":{"baseline":ids(os.environ["BASELINE_IDS"]),"meter":ids(os.environ["METER_IDS"]),"outage":ids(os.environ["OUTAGE_IDS"])},

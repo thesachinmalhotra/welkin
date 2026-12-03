@@ -5,6 +5,9 @@ name="${1:?usage: wait-for-flux-kustomization.sh NAME [TIMEOUT_SECONDS]}"
 timeout_seconds="${2:-900}"
 [[ "$timeout_seconds" =~ ^[1-9][0-9]*$ ]]
 deadline=$((SECONDS + timeout_seconds))
+last_status=""
+last_reason=""
+last_message=""
 
 while (( SECONDS < deadline )); do
   condition="$(kubectl -n flux-system get kustomization "$name" -o json | jq -r '
@@ -12,30 +15,28 @@ while (( SECONDS < deadline )); do
     ([$conditions[] | select(.type == "Ready")][0] // {}) as $ready |
     ([$conditions[] | select(.type == "Stalled")][0] // {}) as $stalled |
     [$ready.status // "", $ready.reason // "", $ready.message // "",
-     $stalled.status // "", $stalled.reason // "", $stalled.message // ""] | @tsv
+     $stalled.status // "", $stalled.reason // "", $stalled.message // ""] | join("\u001f")
   ')"
-  IFS=$'\t' read -r status reason message stalled_status stalled_reason stalled_message <<< "$condition"
+  IFS=$'\x1f' read -r status reason message stalled_status stalled_reason stalled_message <<< "$condition"
+  last_status="$status"
+  last_reason="$reason"
+  last_message="$message"
 
   if [[ "$stalled_status" == True ]]; then
     printf 'Flux Kustomization %s is Stalled (%s): %s\n' "$name" "$stalled_reason" "$stalled_message" >&2
     exit 1
   fi
 
-  case "$status:$reason" in
-    True:*)
-      echo "Flux Kustomization $name is Ready"
-      exit 0
-      ;;
-    False:Progressing|False:ProgressingWithRetry|:)
-      ;;
-    False:*)
-      printf 'Flux Kustomization %s failed (%s): %s\n' "$name" "$reason" "$message" >&2
-      exit 1
-      ;;
-  esac
+  if [[ "$status" == True ]]; then
+    echo "Flux Kustomization $name is Ready"
+    exit 0
+  fi
   sleep 5
 done
 
-kubectl -n flux-system get kustomization "$name" -o yaml >&2
-echo "Timed out waiting for Flux Kustomization $name after ${timeout_seconds}s" >&2
+kubectl -n flux-system describe kustomization "$name" >&2 ||
+  kubectl -n flux-system get kustomization "$name" -o yaml >&2 || true
+printf 'Timed out waiting for Flux Kustomization %s after %ss (last Ready: %s/%s): %s\n' \
+  "$name" "$timeout_seconds" "${last_status:-unknown}" "${last_reason:-unknown}" \
+  "${last_message:-no Ready condition observed}" >&2
 exit 1

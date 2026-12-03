@@ -219,6 +219,7 @@ PY
 	(cd /workspace/genus-e2e/dagger && go test ./...)
 	kubectl cluster-info
     bash /workspace/genus-e2e/static-contract.sh
+    bash /workspace/genus-e2e/scripts/test-wait-for-flux-kustomization.sh
 chainsaw lint configuration -f /workspace/genus-e2e/chainsaw/config.yaml
 kyverno test /workspace/genus-e2e/kyverno --warnings-as-errors --require-tests
 bash /workspace/genus-e2e/scripts/check-kyverno-crb.sh
