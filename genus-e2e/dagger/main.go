@@ -159,8 +159,8 @@ curl -fsSL -o /tmp/helm.tgz https://get.helm.sh/helm-v3.21.4-linux-amd64.tar.gz
 echo "61f88ab166748cb19604d7884cb100ae9ccb13804ddeb98e08af167eacbb6a14  /tmp/helm.tgz" | sha256sum -c -
 tar -xzf /tmp/helm.tgz -C /tmp
 install -m 0755 /tmp/linux-amd64/helm /usr/local/bin/helm
-curl -fsSL -o /tmp/flux.tgz https://github.com/fluxcd/flux2/releases/download/v2.7.5/flux_2.7.5_linux_amd64.tar.gz
-echo "1e92141e8498289e4b27411385aeb18396053176cf297b0cb99abd6ca8293e75  /tmp/flux.tgz" | sha256sum -c -
+curl -fsSL -o /tmp/flux.tgz https://github.com/fluxcd/flux2/releases/download/v2.8.0/flux_2.8.0_linux_amd64.tar.gz
+echo "5339d6a6f85be36238480308458c86fc9a839821a80c7a55f1baf12151b47fd6  /tmp/flux.tgz" | sha256sum -c -
 tar -xzf /tmp/flux.tgz -C /tmp flux
 install -m 0755 /tmp/flux /usr/local/bin/flux
 python3 -m venv /opt/genus-venv
