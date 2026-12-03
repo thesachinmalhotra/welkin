@@ -155,5 +155,6 @@ if grep -R -E --exclude=static-contract.sh 'UNVERIFIED|SKIP|continue-on-error: t
 grep -q '^  workflow_dispatch:' "$SPIKE" || fail "platform compatibility workflow must expose manual dispatch"
 has 'GENUS_E2E_TEST_DIR: /workspace/genus-e2e/platform-smoke' "$SPIKE"
 has 'name: dagger-kind-smoke' "$ROOT/genus-e2e/platform-smoke/chainsaw-test.yaml"
-if grep -q '^  push:' "$SPIKE"; then fail "platform compatibility workflow must remain manual-only"; fi
+grep -q '^  push:' "$SPIKE" || fail "platform compatibility workflow must run on its feature branch"
+grep -q '      - genus-dagger-chainsaw' "$SPIKE" || fail "platform compatibility workflow must be restricted to its feature branch"
 echo "PASS: Genus E2E Dagger + Chainsaw static contract"
