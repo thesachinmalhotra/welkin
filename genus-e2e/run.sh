@@ -8,7 +8,7 @@ CONCURRENCY=8
 GENUS_E2E_ARTIFACT_DIR="${GENUS_E2E_ARTIFACT_DIR:-/tmp/genus-e2e}"
 mkdir -p "$GENUS_E2E_ARTIFACT_DIR"
 # shellcheck source=genus-e2e/probes.sh
-source "$(dirname "$BASH_SOURCE")/probes.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/probes.sh"
 
 PASS=0
 COLLECTOR_PID=0

@@ -112,7 +112,8 @@ PY
 }
 
 kafka_has_all_events() {
-  local group="genus-e2e-probe-${RUN_ID}-$(date +%s%N)"
+  local group
+  group="genus-e2e-probe-${RUN_ID}-$(date +%s%N)"
   kubectl exec -n "$NS_WELKIN" "$KAFKA_PROBE_POD" -- /bin/bash -lc \
     "kafka-console-consumer.sh --bootstrap-server '$FDQN_KAFKA' --topic '$TOPIC' --group '$group' --from-beginning --timeout-ms 15000 --max-messages 500 \
       --consumer-property security.protocol=SSL --consumer-property ssl.truststore.type=PEM \

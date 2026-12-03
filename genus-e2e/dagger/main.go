@@ -210,6 +210,7 @@ json.dump(data,open("/tmp/tool-versions.json","w"),indent=2,sort_keys=True)
 PY
 	(cd /workspace/genus-e2e/dagger && go test ./...)
 	kubectl cluster-info
+    bash /workspace/genus-e2e/static-contract.sh
 chainsaw lint configuration -f /workspace/genus-e2e/chainsaw/config.yaml
 actionlint /workspace/.github/workflows/*.yaml
 shellcheck -x /workspace/genus-e2e/run.sh /workspace/genus-e2e/probes.sh /workspace/genus-e2e/preflight.sh /workspace/genus-e2e/static-contract.sh /workspace/genus-e2e/scripts/*.sh

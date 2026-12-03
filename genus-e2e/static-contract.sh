@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-ROOT="$(cd "$(dirname "$BASH_SOURCE")/.." && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 POLICY="$ROOT/platform/infra/resources/cilium"
 BUNDLE="$ROOT/platform/welkin.bundle.cue"
 BUILD="$ROOT/.github/workflows/build.yaml"
