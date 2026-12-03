@@ -15,7 +15,7 @@
 | Kind GitHub Action | 1.14.0 | Creates the pinned Kind node image and exports the kubeconfig |
 | kubectl | 1.32.8 | Kubernetes CLI inside the Dagger toolchain |
 | Helm | 3.21.4 | Upstream chart installation inside the Dagger toolchain |
-| Flux CLI | 2.7.5 | Upstream reconciliation operations inside the Dagger toolchain |
+| Flux CLI | 2.8.0 | Upstream reconciliation operations inside the Dagger toolchain |
 | Timoni | 0.34.0 | Build-time artifact composition only; E2E receives the signed build digest |
 
 The Dagger toolchain image is pinned by digest. Chainsaw is installed from its pinned upstream Go module version. kubectl, Helm, and Flux binaries are checksum-verified. The Kind kubeconfig is minified and rewritten in memory to the Dagger host-service alias while preserving its CA and client credentials, then mounted as a Dagger secret. kubectl, Helm, Flux, and Chainsaw use that same route. Kind is not nested inside Dagger and no local machine is required.
@@ -26,7 +26,9 @@ The Dagger toolchain image is pinned by digest. Chainsaw is installed from its p
 | --- | --- | --- |
 | Kubernetes / Kind node | 1.32.8 | Fresh ephemeral cluster; node image pinned by digest |
 | Cilium | 1.17.16 | CNI, policy enforcement, Hubble Relay |
-| Flux | 2.7.5 | OCI source and staged reconciliation |
+| Flux | 2.8.0 | OCI source and staged reconciliation |
+
+Flux is pinned to 2.8.0 because its source-controller v1.8.0 supports Cosign v3 OCI bundles. The previous 2.7.5/source-controller v1.7.4 verifier only used Cosign v2 image-signature lookup and reported `no signatures found` for the keyless artifact published by Timoni.
 | Strimzi | 0.45.2 | Kafka operator and KafkaUsers |
 | Kafka | 3.9.2 | Canonical event log |
 | CloudNativePG chart | 0.29.2 | Disposable PostgreSQL fixture |

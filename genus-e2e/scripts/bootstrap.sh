@@ -19,7 +19,7 @@ kubectl -n kube-system rollout status deployment/cilium-operator --timeout=300s
 kubectl -n kube-system rollout status daemonset/cilium --timeout=300s
 kubectl wait --for=condition=Ready nodes --all --timeout=300s
 
-flux install --version=v2.7.5 --components=source-controller,helm-controller,kustomize-controller,notification-controller
+flux install --version=v2.8.0 --components=source-controller,helm-controller,kustomize-controller,notification-controller
 kubectl -n flux-system wait --for=condition=Available \
   deployment/source-controller deployment/helm-controller \
   deployment/kustomize-controller deployment/notification-controller --timeout=180s
