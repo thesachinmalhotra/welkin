@@ -17,7 +17,7 @@ spec:
   - toEntities:
     - kube-apiserver
   - toEntities:
-    - cilium-health
+    - health
     - host
   endpointSelector:
     matchExpressions:

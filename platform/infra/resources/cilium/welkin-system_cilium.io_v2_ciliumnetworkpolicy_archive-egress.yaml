@@ -17,7 +17,7 @@ spec:
     - matchName: "${ARCHIVE_S3_HOST}"
     toPorts:
     - ports:
-      - port: "${ARCHIVE_S3_PORT}"
+      - port: ${quote}${ARCHIVE_S3_PORT}${quote}
         protocol: TCP
   endpointSelector:
     matchLabels:

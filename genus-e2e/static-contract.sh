@@ -8,8 +8,10 @@ BUILD="$ROOT/.github/workflows/build.yaml"
 SPIKE="$ROOT/.github/workflows/genus-e2e-platform-spike.yaml"
 RUNTIME="$ROOT/clusters/dev/runtime-config.yaml"
 EGRESS="$POLICY/openmeter-system_cilium.io_v2_ciliumnetworkpolicy_openmeter-egress.yaml"
+ARCHIVE_EGRESS="$POLICY/welkin-system_cilium.io_v2_ciliumnetworkpolicy_archive-egress.yaml"
 PG="$POLICY/openmeter-system_cilium.io_v2_ciliumnetworkpolicy_postgres-ingress.yaml"
 CH="$POLICY/openmeter-system_cilium.io_v2_ciliumnetworkpolicy_clickhouse-ingress.yaml"
+INFRA_KUSTOMIZATION="$ROOT/clusters/dev/kustomization.yaml"
 fail() { echo "FAIL: $*" >&2; exit 1; }
 has() {
   [[ -e "$2" ]] || fail "missing expected file: $2"
@@ -121,6 +123,10 @@ has 'KAFKA_BACKEND_IPS' "$ROOT/genus-e2e/run.sh"
 has 'toServices:' "$EGRESS"
 has 'serviceName: postgres-rw' "$EGRESS"
 has 'serviceName: clickhouse-service' "$EGRESS"
+if grep -Eq 'toFQDNs:|POSTGRES_HOST|POSTGRES_PORT|CLICKHOUSE_HOST|CLICKHOUSE_PORT' "$EGRESS"; then fail "Kubernetes service egress must use Cilium toServices, not duplicate FQDN rules"; fi
+sed -n '/^  name: welkin-infra$/,/^---$/p' "$INFRA_KUSTOMIZATION" | grep -Fq "quote: '\"'" || fail "Flux infra substitution must define the upstream quote variable"
+has 'port: ${quote}${ARCHIVE_S3_PORT}${quote}' "$ARCHIVE_EGRESS"
+has '- health' "$POLICY/cilium.io_v2_ciliumclusterwidenetworkpolicy_allow-base-dns-and-api.yaml"
 has 'cnpg.io/cluster: postgres' "$PG"
 has 'port: "9440"' "$CH"
 

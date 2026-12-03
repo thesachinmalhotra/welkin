@@ -72,6 +72,8 @@ spec:
       name: welkin-canonical
       namespace: welkin-system
   postBuild:
+    substitute:
+      quote: '"'
     substituteFrom:
     - kind: ConfigMap
       name: welkin-runtime

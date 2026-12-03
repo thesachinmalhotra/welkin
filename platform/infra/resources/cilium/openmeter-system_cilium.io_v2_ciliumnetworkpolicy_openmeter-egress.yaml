@@ -32,18 +32,6 @@ spec:
     - ports:
       - port: "9440"
         protocol: TCP
-  - toFQDNs:
-    - matchName: "${POSTGRES_HOST}"
-    toPorts:
-    - ports:
-      - port: "${POSTGRES_PORT}"
-        protocol: TCP
-  - toFQDNs:
-    - matchName: "${CLICKHOUSE_HOST}"
-    toPorts:
-    - ports:
-      - port: "${CLICKHOUSE_PORT}"
-        protocol: TCP
   ingress:
   - fromEndpoints:
     - matchLabels:
