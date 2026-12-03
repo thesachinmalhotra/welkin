@@ -147,8 +147,6 @@ kubectl -n openmeter-system wait --for=condition=Complete job/genus-e2e-clickhou
 kubectl -n openmeter-system logs job/genus-e2e-clickhouse-tls | tee "$GENUS_E2E_ARTIFACT_DIR/clickhouse-tls-query.log" | grep -qx '1'
 kubectl -n openmeter-system delete job genus-e2e-clickhouse-tls --wait=false
 
-kubectl -n welkin-system create secret generic welkin-openmeter-kafka \
-  --from-literal=password="$(openssl rand -hex 32)" --dry-run=client -o yaml | kubectl apply -f -
 kubectl -n welkin-system create secret generic welkin-openmeter-token \
   --from-literal=OPENMETER_API_KEY="$(openssl rand -hex 32)" --dry-run=client -o yaml | kubectl apply -f -
 kubectl -n welkin-system create secret generic welkin-archive-s3 \

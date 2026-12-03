@@ -65,6 +65,35 @@ spec:
                   - status: 'True'
         - assert:
             resource:
+              apiVersion: policies.kyverno.io/v1
+              kind: ValidatingPolicy
+              metadata:
+                name: require-restricted-pss
+              status:
+                conditionStatus:
+                  ready: true
+        - assert:
+            resource:
+              apiVersion: cilium.io/v2
+              kind: CiliumClusterwideNetworkPolicy
+              metadata:
+                name: default-deny-welkin-workloads
+              spec:
+                ingress:
+                  - {}
+                egress:
+                  - {}
+        - assert:
+            resource:
+              apiVersion: policies.kyverno.io/v1
+              kind: ValidatingPolicy
+              metadata:
+                name: restrict-clusterrolebindings
+              status:
+                conditionStatus:
+                  ready: true
+        - assert:
+            resource:
               apiVersion: kafka.strimzi.io/v1beta2
               kind: Kafka
               metadata:

@@ -1,14 +1,18 @@
 # ponytail: this preserves Welkin's existing custom container baseline; it is
 # not a complete Kubernetes Restricted PSS profile. Use PSA after workload audit
 # if the full profile is required.
+# Admission evaluation remains enabled; background reporting is disabled because
+# this policy also matches the pods/ephemeralcontainers subresource.
 apiVersion: policies.kyverno.io/v1
 kind: ValidatingPolicy
 metadata:
   name: require-restricted-pss
 spec:
   evaluation:
-    background:
+    admission:
       enabled: true
+    background:
+      enabled: false
   matchConstraints:
     resourceRules:
     - apiGroups: [""]

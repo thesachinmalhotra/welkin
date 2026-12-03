@@ -60,11 +60,13 @@ apply_flux_stage() {
 }
 
 validate_flux_stage() {
-  local name="$1" path="$2"
+  local name="$1" path="$2" reconcile="${3:-true}"
   echo "==> Flux render + Kubernetes server-side schema validation: $name"
   flux build kustomization "$name" --path "/tmp/welkin-artifact/$path" --strict-substitute |
     kubectl apply --server-side --dry-run=server --field-manager=kustomize-controller --validate=strict -f -
-  kubectl -n flux-system patch kustomization "$name" --type=merge -p '{"spec":{"suspend":false}}'
+  if [[ "$reconcile" == "true" ]]; then
+    kubectl -n flux-system patch kustomization "$name" --type=merge -p '{"spec":{"suspend":false}}'
+  fi
 }
 
 # Validate each stage against the API server after its required CRDs exist,
@@ -77,8 +79,15 @@ kubectl apply --server-side --field-manager=kustomize-controller -k /tmp/welkin-
 validate_flux_stage welkin-foundation foundation
 kubectl -n flux-system wait --for=condition=Ready kustomization/welkin-foundation --timeout=900s
 
+# Strimzi needs this externally supplied SCRAM password before reconciling the
+# KafkaUser. Keep it outside the signed artifact, as the runtime contract requires.
+kubectl -n welkin-system create secret generic welkin-openmeter-kafka \
+  --from-literal=password="$(openssl rand -hex 32)" --dry-run=client -o yaml | kubectl apply -f -
+
 apply_flux_stage 2 true
 validate_flux_stage welkin-infra infra
 
 apply_flux_stage 3 true
-validate_flux_stage welkin-apps apps
+# Validate the app payload now, but don't reconcile it until its external
+# databases, object-store credentials, and runtime ConfigMaps have been provisioned.
+validate_flux_stage welkin-apps apps false

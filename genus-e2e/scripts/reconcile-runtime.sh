@@ -29,3 +29,7 @@ kubectl -n openmeter-system create secret generic welkin-openmeter-runtime \
   --from-literal=NOTIFICATION_CONSUMER_KAFKA_SASL_PASSWORD="$kafka_password" \
   --from-literal=BILLING_WORKER_KAFKA_SASL_PASSWORD="$kafka_password" \
   --dry-run=client -o yaml | kubectl apply -f -
+
+# All app-stage dependencies and runtime inputs now exist; only now let Flux
+# reconcile OpenMeter, Collector, Economic, and Archive HelmReleases.
+kubectl -n flux-system patch kustomization welkin-apps --type=merge -p '{"spec":{"suspend":false}}'

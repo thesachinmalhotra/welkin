@@ -3,7 +3,6 @@ kind: CiliumClusterwideNetworkPolicy
 metadata:
   name: default-deny-welkin-workloads
 spec:
-  egress: []
   endpointSelector:
     matchExpressions:
     - key: io.kubernetes.pod.namespace
@@ -20,4 +19,7 @@ spec:
       - openmeter
       - postgresql
       - clickhouse
-  ingress: []
+  ingress:
+  - {}
+  egress:
+  - {}
