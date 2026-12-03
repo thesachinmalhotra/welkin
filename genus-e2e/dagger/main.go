@@ -253,7 +253,8 @@ done < <(find /workspace/genus-e2e/chainsaw /workspace/genus-e2e/platform-smoke 
 		"--kube-server", "https://kube-api:6443",
 		"--kube-tls-server-name", "127.0.0.1",
 		"--report-format", "JUNIT-STEP",
-		"--report-path", "/tmp/chainsaw-junit.xml",
+		"--report-name", "chainsaw-junit",
+		"--report-path", "/tmp",
 	}, dagger.ContainerWithExecOpts{Expect: dagger.ReturnTypeAny})
 
 	output, err := testContainer.CombinedOutput(ctx)
