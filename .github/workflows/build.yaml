@@ -155,6 +155,9 @@ jobs:
             genus-e2e/dagger/go.mod
             genus-e2e/dagger/go.sum
 
+      - name: Verify Dagger SDK module graph
+        run: go -C genus-e2e/dagger mod tidy -diff
+
       - name: Run Genus E2E through Dagger and Chainsaw
         uses: dagger/dagger-for-github@27b130bf0f79a7f6fbbbe0fbca6760dc9bb40a77 # v8.4.1
         env:

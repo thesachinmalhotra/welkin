@@ -81,7 +81,8 @@ for namespace in kube-system flux-system cnpg-system welkin-system openmeter-sys
   done
 done
 `})
-	return diagnostics.File("/tmp/genus-diagnostics.txt").Export(ctx, filepath.Join(reportDir, "diagnostics.txt"))
+	_, err := diagnostics.File("/tmp/genus-diagnostics.txt").Export(ctx, filepath.Join(reportDir, "diagnostics.txt"))
+	return err
 }
 
 func run(ctx context.Context) error {
@@ -228,7 +229,7 @@ done < <(find /workspace/genus-e2e/chainsaw /workspace/genus-e2e/platform-smoke 
 		return fmt.Errorf("check tool versions: %w", err)
 	}
 	if versionsExist {
-		if err := preflight.File("/tmp/tool-versions.json").Export(ctx, filepath.Join(reportDir, "tool-versions.json")); err != nil {
+		if _, err := preflight.File("/tmp/tool-versions.json").Export(ctx, filepath.Join(reportDir, "tool-versions.json")); err != nil {
 			return fmt.Errorf("export tool versions: %w", err)
 		}
 	}
@@ -267,7 +268,7 @@ done < <(find /workspace/genus-e2e/chainsaw /workspace/genus-e2e/platform-smoke 
 		return fmt.Errorf("check Chainsaw JUnit report: %w", err)
 	}
 	if reportExists {
-		if err := testContainer.File("/tmp/chainsaw-junit.xml").Export(ctx, filepath.Join(reportDir, "chainsaw-junit.xml")); err != nil {
+		if _, err := testContainer.File("/tmp/chainsaw-junit.xml").Export(ctx, filepath.Join(reportDir, "chainsaw-junit.xml")); err != nil {
 			return fmt.Errorf("export Chainsaw JUnit report: %w", err)
 		}
 	}
@@ -276,7 +277,7 @@ done < <(find /workspace/genus-e2e/chainsaw /workspace/genus-e2e/platform-smoke 
 		return fmt.Errorf("check data-plane evidence: %w", err)
 	}
 	if dataExists {
-		if err := testContainer.Directory("/tmp/genus-e2e").Export(ctx, filepath.Join(reportDir, "data-plane")); err != nil {
+		if _, err := testContainer.Directory("/tmp/genus-e2e").Export(ctx, filepath.Join(reportDir, "data-plane")); err != nil {
 			return fmt.Errorf("export data-plane evidence: %w", err)
 		}
 	}
