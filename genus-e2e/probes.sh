@@ -175,10 +175,10 @@ probe_denied() {
   local label="$1" ips="$2" port="$3" ip output
   local -a ip_list=()
   read -r -a ip_list <<<"$ips"
-  ((\${#ip_list[@]} > 0)) || fail "no backend IPs found for $label on port $port"
+  ((${#ip_list[@]} > 0)) || fail "no backend IPs found for $label on port $port"
   kubectl exec -n "$NS_ECON" "$NETWORK_PROBE_POD" -- sh -c 'command -v nc >/dev/null' || fail "network probe has no nc client"
   : >"$GENUS_E2E_ARTIFACT_DIR/$label-network.log"
-  for ip in "\${ip_list[@]}"; do
+  for ip in "${ip_list[@]}"; do
     if output="$(kubectl exec -n "$NS_ECON" "$NETWORK_PROBE_POD" -- nc -z -w 5 "$ip" "$port" 2>&1)"; then
       fail "OpenMeter identity unexpectedly reached $label backend at $ip:$port"
     fi

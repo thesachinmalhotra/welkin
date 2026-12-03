@@ -324,8 +324,8 @@ kubectl get pod "$ARCHIVE_POD" -n "$NS_WELKIN" -o json >"$GENUS_E2E_ARTIFACT_DIR
 
 stop_pid "$S3_PID"; S3_PID=0
 OUTAGE_STARTED="$(timestamp)"
-kubectl scale deploy/s3mock -n "$NS_WELKIN" --current-replicas="$S3_REPLICAS" --replicas=0 >/dev/null
 OUTAGE_ACTIVE=1
+kubectl scale deploy/s3mock -n "$NS_WELKIN" --current-replicas="$S3_REPLICAS" --replicas=0 >/dev/null
 wait_until 30 s3_down || fail "S3Mock outage not established"
 OUTAGE_CONFIRMED="$(timestamp)"
 [[ "$(kubectl get deploy/s3mock -n "$NS_WELKIN" -o jsonpath='{.spec.replicas}')" == 0 ]] || fail "S3Mock replicas not zero"
