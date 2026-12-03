@@ -11,7 +11,10 @@ EGRESS="$POLICY/openmeter-system_cilium.io_v2_ciliumnetworkpolicy_openmeter-egre
 PG="$POLICY/openmeter-system_cilium.io_v2_ciliumnetworkpolicy_postgres-ingress.yaml"
 CH="$POLICY/openmeter-system_cilium.io_v2_ciliumnetworkpolicy_clickhouse-ingress.yaml"
 fail() { echo "FAIL: $*" >&2; exit 1; }
-has() { grep -R -Fq -- "$1" "$2" || fail "missing expected contract: $1"; }
+has() {
+  [[ -e "$2" ]] || fail "missing expected file: $2"
+  grep -R -Fq -- "$1" "$2" || fail "missing expected contract: $1 in $2"
+}
 
 # GitHub Actions remains the sole certification authority; Dagger runs the
 # pinned toolchain and Chainsaw owns ordered Kubernetes test scenarios.
@@ -33,7 +36,8 @@ has 'go test ./...' "$ROOT/genus-e2e/dagger/main.go"
 has 'kubeconfigForDagger' "$ROOT/genus-e2e/dagger/main.go"
 has '"kind", "version"' "$ROOT/genus-e2e/dagger/main.go"
 has '"dagger", "version"' "$ROOT/genus-e2e/dagger/main.go"
-has 'WithDirectory("/workspace/platform", platform)' "$ROOT/genus-e2e/dagger/main.go"
+has 'WithDirectory("/workspace", workspace)' "$ROOT/genus-e2e/dagger/main.go"
+has 'Gitignore: true' "$ROOT/genus-e2e/dagger/main.go"
 has 'TestRewriteKubeconfigRoutesThroughDaggerHostService' "$ROOT/genus-e2e/dagger/main_test.go"
 has 'github.com/kyverno/chainsaw@v0.2.15' "$ROOT/genus-e2e/dagger/main.go"
 has 'golang:1.26.8-bookworm@sha256:' "$ROOT/genus-e2e/dagger/main.go"
