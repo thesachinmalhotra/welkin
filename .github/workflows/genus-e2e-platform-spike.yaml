@@ -40,6 +40,19 @@ jobs:
           echo "kubeconfig=${KUBECONFIG:-$HOME/.kube/config}" >> "$GITHUB_OUTPUT"
           go version
 
+      - name: Resolve Dagger SDK module graph
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd genus-e2e/dagger
+          go mod tidy
+          echo '--- GENUS_DAGGER_GO_MOD_BEGIN ---'
+          cat go.mod
+          echo '--- GENUS_DAGGER_GO_MOD_END ---'
+          echo '--- GENUS_DAGGER_GO_SUM_BEGIN ---'
+          cat go.sum
+          echo '--- GENUS_DAGGER_GO_SUM_END ---'
+
       - name: Run Chainsaw through Dagger
         uses: dagger/dagger-for-github@27b130bf0f79a7f6fbbbe0fbca6760dc9bb40a77 # v8.4.1
         env:
