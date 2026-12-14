@@ -33,13 +33,13 @@ Required runtime configuration:
 Production does not deploy or own an object-store server. Operators provision the bucket,
 retention/lifecycle policy, access policy, and credentials in their chosen provider.
 The dev example targets the separate S3Mock fixture used for local/certification tests.
-For a dev cluster, apply `certification-e2e/fixtures/storage.yaml` and create a disposable
-`welkin-archive-s3` Secret; the T5 workflow does both automatically. Neither fixture belongs
+For a dev cluster, apply `genus-e2e/fixtures/storage.yaml` and create a disposable
+`welkin-archive-s3` Secret; the Genus E2E workflow does both automatically. Neither fixture belongs
 in the signed product artifact or a production cluster.
 
 Required CI configuration:
 
 - Secrets `OPENMETER_API_KEY`, `STRIPE_API_KEY`, `POSTGRES_USERNAME`, `POSTGRES_PASSWORD`, `POSTGRES_DATABASE`, and `POSTGRES_ADMIN_PASSWORD` are operator/secret-manager inputs, not product defaults.
-- T5 provisions the two runtime Secrets directly after the namespaces exist and before application reconciliation. Production operators provision the same Secrets through their cluster secret manager.
+- The Genus E2E workflow provisions runtime Secrets after the namespaces exist and before application reconciliation. Production operators provision the same Secrets through their cluster secret manager.
 
 Never commit a populated runtime env file or plaintext credentials.
