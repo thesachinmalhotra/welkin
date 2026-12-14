@@ -276,43 +276,50 @@ archive_has_all_events() {
   AWS_ACCESS_KEY_ID="$ARCHIVE_ACCESS_KEY_ID" AWS_SECRET_ACCESS_KEY="$ARCHIVE_SECRET_ACCESS_KEY" \
   ARCHIVE_S3_ENDPOINT=http://127.0.0.1:19000 ARCHIVE_S3_BUCKET="$BUCKET" \
   python3 - "$ALL_EVENT_EVENTS_FILE" <<'PY'
-import datetime,io,json,os,sys,boto3,pyarrow.parquet as pq
+import datetime,json,os,sys,tempfile,boto3,duckdb
 expected={event["id"]:event for event in map(json.loads,open(sys.argv[1])) if event.get("id")}
-found={}; observed_ids=set()
+found={}; observed_ids=set(); paths=[]
 keys=[]
 duplicate_rows=0
 row_count=0
 s3=boto3.client("s3",endpoint_url=os.environ["ARCHIVE_S3_ENDPOINT"],region_name="us-east-1")
-for page in s3.get_paginator("list_objects_v2").paginate(Bucket=os.environ["ARCHIVE_S3_BUCKET"],Prefix="events/"):
-    for obj in page.get("Contents",[]):
-        key=obj["Key"]
-        if key.endswith(".parquet"):
-            body=s3.get_object(Bucket=os.environ["ARCHIVE_S3_BUCKET"],Key=key)["Body"].read()
-            table=pq.read_table(io.BytesIO(body))
+with tempfile.TemporaryDirectory(prefix="welkin-parquet-") as temp_dir, duckdb.connect() as db:
+    for page in s3.get_paginator("list_objects_v2").paginate(Bucket=os.environ["ARCHIVE_S3_BUCKET"],Prefix="events/"):
+        for obj in page.get("Contents",[]):
+            key=obj["Key"]
+            if not key.endswith(".parquet"): continue
+            path=os.path.join(temp_dir,f"{len(paths)}.parquet")
+            with open(path,"wb") as output:
+                output.write(s3.get_object(Bucket=os.environ["ARCHIVE_S3_BUCKET"],Key=key)["Body"].read())
+            columns=db.execute("DESCRIBE SELECT * FROM read_parquet(?)",[path]).fetchall()
+            names={column[0] for column in columns}
             required={"id","specversion","type","source","time","subject","data"}
-            missing=required-set(table.schema.names)
+            missing=required-names
             if missing: raise SystemExit(f"{key}: missing Parquet columns {sorted(missing)}")
-            keys.append({"key":key,"rows":table.num_rows,"schema":str(table.schema)})
-            row_count += table.num_rows
-            for row in table.to_pylist():
-                event_id=row.get("id")
-                if event_id: observed_ids.add(event_id)
-                if event_id not in expected: continue
-                want=expected[event_id]
-                data=row.get("data")
-                if isinstance(data,bytes): data=json.loads(data.decode())
-                elif isinstance(data,str): data=json.loads(data)
-                for field in ("specversion","type","source","subject"):
-                    if row.get(field) != want.get(field): raise SystemExit(f"Parquet payload mismatch for {event_id}.{field}")
-                if data != want.get("data"): raise SystemExit(f"Parquet payload mismatch for {event_id}.data")
-                actual=row.get("time")
-                if isinstance(actual,datetime.datetime):
-                    if actual.tzinfo is None: actual=actual.replace(tzinfo=datetime.timezone.utc)
-                else: raise SystemExit(f"Parquet timestamp has unexpected type for {event_id}: {type(actual).__name__}")
-                wanted=datetime.datetime.fromisoformat(want["time"].replace("Z","+00:00"))
-                if abs((actual-wanted).total_seconds()) > 1: raise SystemExit(f"Parquet timestamp mismatch for {event_id}")
-                if event_id in found: duplicate_rows += 1
-                found[event_id]=row
+            count,null_ids=db.execute("SELECT count(*), count(*) FILTER (WHERE id IS NULL OR id = '') FROM read_parquet(?)",[path]).fetchone()
+            if null_ids: raise SystemExit(f"{key}: {null_ids} rows have missing event IDs")
+            paths.append(path)
+            keys.append({"key":key,"rows":count,"schema":[{"name":c[0],"type":c[1]} for c in columns]})
+            row_count += count
+    if paths:
+        for row in db.execute("SELECT id,specversion,type,source,time,subject,data FROM read_parquet(?)",[paths]).fetchall():
+            event_id,specversion,event_type,source,actual,subject,data=row
+            observed_ids.add(event_id)
+            if event_id not in expected: continue
+            want=expected[event_id]
+            if isinstance(data,bytes): data=json.loads(data.decode())
+            elif isinstance(data,str): data=json.loads(data)
+            for field,value in (("specversion",specversion),("type",event_type),("source",source),("subject",subject)):
+                if value != want.get(field): raise SystemExit(f"Parquet payload mismatch for {event_id}.{field}")
+            if data != want.get("data"): raise SystemExit(f"Parquet payload mismatch for {event_id}.data")
+            if not isinstance(actual,datetime.datetime): raise SystemExit(f"Parquet timestamp has unexpected type for {event_id}: {type(actual).__name__}")
+            if actual.tzinfo is None: actual=actual.replace(tzinfo=datetime.timezone.utc)
+            wanted=datetime.datetime.fromisoformat(want["time"].replace("Z","+00:00"))
+            if abs((actual-wanted).total_seconds()) > 1: raise SystemExit(f"Parquet timestamp mismatch for {event_id}")
+            if event_id in found:
+                duplicate_rows += 1
+                continue
+            found[event_id]=row
 if set(expected)-set(found): raise SystemExit(f"missing archived event IDs: {sorted(set(expected)-set(found))}")
 if os.getenv("INVALID_EVENT_ID") in observed_ids: raise SystemExit("invalid event unexpectedly reached Parquet archive")
 json.dump({"objects":keys,"row_count":row_count,"duplicate_rows":duplicate_rows,"event_ids":sorted(found),"observed_event_ids":sorted(observed_ids)},open(os.path.join(os.path.dirname(sys.argv[1]),"parquet-inspection.json"),"w"),indent=2)

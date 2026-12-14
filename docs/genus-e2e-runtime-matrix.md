@@ -61,7 +61,7 @@ Kafka probe and database client jobs use the image digest observed on the corres
 - Flux owns artifact reconciliation.
 - CNPG owns PostgreSQL; Altinity owns ClickHouse; Strimzi owns Kafka.
 - OpenMeter owns meter semantics; Redpanda Connect owns Collector, Economic transport, and Archive.
-- Focused scripts use upstream Kafka, OpenMeter, AWS/S3, PyArrow, kubectl, and Hubble clients only for checks those tools naturally own.
+- Focused scripts use upstream Kafka, OpenMeter, AWS/S3, DuckDB, kubectl, and Hubble clients only for checks those tools naturally own.
 - Timoni owns product artifact composition at build time; it is not installed in the E2E toolchain.
 
 S3Mock, generated certificates, runtime Secrets, test KafkaUser, and database instances are disposable test fixtures and are not part of the signed product artifact.

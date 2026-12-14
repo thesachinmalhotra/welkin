@@ -196,7 +196,7 @@ python3 -m venv /opt/genus-venv
 	}
 	preflight := container.WithExec([]string{"bash", "-euc", `
 python3 - <<'PY'
-import json,os,platform,subprocess,boto3,pyarrow
+import json,os,platform,subprocess,boto3,duckdb
 def version(*args): return subprocess.check_output(args,text=True).strip()
 data={
   "dagger_cli":os.environ["DAGGER_VERSION"],
@@ -212,7 +212,7 @@ data={
   "flux":version("flux","version","--client"),
   "python":platform.python_version(),
   "boto3":boto3.__version__,
-  "pyarrow":pyarrow.__version__
+  "duckdb":duckdb.__version__
 }
 json.dump(data,open("/tmp/tool-versions.json","w"),indent=2,sort_keys=True)
 PY
