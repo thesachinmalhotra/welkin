@@ -11,6 +11,7 @@
 | Chainsaw | 0.2.15 | Ordered Kubernetes scenarios, native assertions, timeouts and JUnit |
 | actionlint | 1.7.12 | GitHub Actions workflow validation in Dagger and before artifact publication |
 | ShellCheck | Debian Bookworm package | Shell-script static analysis inside Dagger |
+| DuckDB | 1.4.3 | SQL-based Parquet schema, payload, timestamp, and event-ID verification |
 | Kind | Kubernetes 1.32.8 | Disposable cluster on the GitHub-hosted runner |
 | Kind GitHub Action | 1.14.0 | Creates the pinned Kind node image and exports the kubeconfig |
 | kubectl | 1.32.8 | Kubernetes CLI inside the Dagger toolchain |

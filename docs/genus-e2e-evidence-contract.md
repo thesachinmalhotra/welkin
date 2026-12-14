@@ -38,7 +38,7 @@ Any missing observation, timeout, failed probe, unavailable Hubble evidence, par
 | Kubernetes / Kind node | 1.32.8, node image pinned by digest |
 | Kind GitHub Action | 1.14.0 |
 | Cilium | 1.17.16 |
-| Flux | 2.7.5 |
+| Flux | 2.8.0 |
 | Dagger | 0.21.12 |
 | Chainsaw | 0.2.15 |
 | actionlint | 1.7.12 |
@@ -52,6 +52,7 @@ Any missing observation, timeout, failed probe, unavailable Hubble evidence, par
 | Altinity ClickHouse chart | 0.3.13 |
 | S3Mock | 5.2.3, amd64 image digest pinned |
 | BusyBox network probe | 1.36.1, multi-platform image digest pinned |
+| DuckDB | 1.4.3 |
 
 The Kafka probe, PostgreSQL client job, and ClickHouse client job use the exact image digest observed on their corresponding server workload. Runtime image IDs are included in the evidence bundle.
 

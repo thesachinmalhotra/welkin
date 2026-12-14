@@ -27,7 +27,7 @@ Genus E2E files: `genus-e2e/dagger/`, `genus-e2e/chainsaw/`, `genus-e2e/scripts/
 ## Genus E2E — ACTIVE
 Goal: certify the signed Welkin artifact on a fresh Kind cluster, including infrastructure readiness, authenticated PostgreSQL and ClickHouse TLS, Kafka event integrity, the configured OpenMeter meter, Cilium policy enforcement, invalid-event rejection, and Archive recovery after object-storage failure.
 
-Required proof: five baseline events and two meter events reach Kafka, OpenMeter, and Parquet; the configured meter sums to 4.0; invalid CloudEvents are rejected and absent downstream; forbidden egress is denied and correlated to Hubble `POLICY_DENIED` flows; S3Mock becomes unavailable; eighty concurrent stress events are accepted while Archive lag grows; Archive remains Ready without restarting; storage returns; all 87 valid events are present in readable Parquet and Archive lag returns to zero. The evidence bundle records the artifact digest and actual observations.
+Required proof: five baseline events and two meter events reach Kafka, OpenMeter, and Parquet; the configured meter sums to 4.0; invalid CloudEvents are rejected and absent downstream; forbidden egress is denied and correlated to Hubble `POLICY_DENIED` flows; S3Mock becomes unavailable; eighty concurrent stress events and one additional meter event are accepted while Archive lag grows; Archive remains Ready without restarting; storage returns; all 88 valid events are present in readable Parquet and Archive lag returns to zero. The evidence bundle records the artifact digest and actual observations.
 
 Status: Dagger + Chainsaw migration IN PROGRESS / RUNTIME UNVERIFIED. Do not claim PASS until the GitHub Actions run completes and its evidence bundle is reviewed.
 
