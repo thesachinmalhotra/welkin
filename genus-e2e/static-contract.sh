@@ -12,6 +12,7 @@ ARCHIVE_EGRESS="$POLICY/welkin-system_cilium.io_v2_ciliumnetworkpolicy_archive-e
 DEFAULT_DENY="$POLICY/cilium.io_v2_ciliumclusterwidenetworkpolicy_default-deny-welkin-workloads.yaml"
 OPENMETER_KAFKA_USER="$ROOT/platform/infra/resources/strimzi/welkin-system_kafka.strimzi.io_v1beta2_kafkauser_openmeter-kafka.yaml"
 PG="$POLICY/openmeter-system_cilium.io_v2_ciliumnetworkpolicy_postgres-ingress.yaml"
+CNPG_OPERATOR="$POLICY/openmeter-system_cilium.io_v2_ciliumnetworkpolicy_cnpg-operator-ingress.yaml"
 CH="$POLICY/openmeter-system_cilium.io_v2_ciliumnetworkpolicy_clickhouse-ingress.yaml"
 INFRA_KUSTOMIZATION="$ROOT/clusters/dev/kustomization.yaml"
 fail() { echo "FAIL: $*" >&2; exit 1; }
@@ -215,6 +216,9 @@ has 'welkin-system/strimzi-operator-pod' "$ROOT/genus-e2e/kyverno/mutation/kyver
 has 'openmeter-system/clickhouse-pod' "$ROOT/genus-e2e/kyverno/mutation/kyverno-test.yaml"
 if grep -R -E 'apiVersion: kyverno.io/|kind: ClusterPolicy' "$KYVERNO"; then fail "legacy Kyverno policy APIs must not be used on Kyverno 1.19+"; fi
 has 'cnpg.io/cluster: postgres' "$PG"
+has 'cnpg.io/cluster: postgres' "$CNPG_OPERATOR"
+has 'k8s:io.kubernetes.pod.namespace: cnpg-system' "$CNPG_OPERATOR"
+has 'port: "8000"' "$CNPG_OPERATOR"
 has 'port: "9440"' "$CH"
 
 # Event payloads and Parquet are inspected; corrupt objects are not skipped.
