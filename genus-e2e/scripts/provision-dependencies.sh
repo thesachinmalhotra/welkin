@@ -64,10 +64,20 @@ kubectl apply -f genus-e2e/fixtures/clickhouse-init.yaml
 helm upgrade --install clickhouse altinity/clickhouse --version 0.3.13 \
   --namespace openmeter-system --create-namespace \
   --values genus-e2e/fixtures/clickhouse-values.yaml --wait --timeout 10m
-kubectl wait --for=condition=Ready pod -l app.kubernetes.io/name=clickhouse \
-  -n openmeter-system --timeout=600s
+kubectl -n openmeter-system wait \
+  --for=jsonpath='{.status.status}'=Completed \
+  clickhouseinstallations.clickhouse.altinity.com/clickhouse --timeout=600s
 
-clickhouse_pod="$(kubectl get pods -n openmeter-system -l app.kubernetes.io/name=clickhouse -o jsonpath='{.items[0].metadata.name}')"
+clickhouse_pod="$(kubectl get pods -n openmeter-system \
+  -l clickhouse.altinity.com/chi=clickhouse \
+  -o jsonpath='{.items[0].metadata.name}')"
+[[ -n "$clickhouse_pod" ]] || {
+  echo "ClickHouseInstallation completed without a ClickHouse pod" >&2
+  kubectl -n openmeter-system get clickhouseinstallations.clickhouse.altinity.com/clickhouse -o yaml >&2
+  kubectl -n openmeter-system get statefulsets,pods -o wide >&2
+  exit 1
+}
+kubectl -n openmeter-system wait --for=condition=Ready "pod/$clickhouse_pod" --timeout=600s
 clickhouse_image_ref="$(kubectl get pod "$clickhouse_pod" -n openmeter-system -o jsonpath='{.spec.containers[0].image}')"
 clickhouse_image_id="$(kubectl get pod "$clickhouse_pod" -n openmeter-system -o jsonpath='{.status.containerStatuses[0].imageID}')"
 clickhouse_image_digest="${clickhouse_image_id##*@}"
