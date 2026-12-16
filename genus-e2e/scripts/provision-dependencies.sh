@@ -165,4 +165,5 @@ kubectl -n welkin-system create secret generic welkin-archive-s3 \
   --from-literal=ARCHIVE_SECRET_ACCESS_KEY="$(openssl rand -hex 32)" \
   --dry-run=client -o yaml | kubectl apply -f -
 kubectl apply -f genus-e2e/fixtures/storage.yaml
+kubectl -n welkin-system wait --for=jsonpath='{.status.phase}'=Bound pvc/s3mock-data --timeout=180s
 kubectl -n welkin-system rollout status deployment/s3mock --timeout=180s
