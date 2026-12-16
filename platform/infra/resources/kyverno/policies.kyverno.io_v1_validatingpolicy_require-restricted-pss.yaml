@@ -1,6 +1,8 @@
 # ponytail: this preserves Welkin's existing custom container baseline; it is
 # not a complete Kubernetes Restricted PSS profile. Use PSA after workload audit
 # if the full profile is required.
+# Admission remains Audit-only until every selected upstream and test workload
+# has been audited and made compliant; do not switch this cluster-wide policy to Deny.
 # Admission evaluation remains enabled; background reporting is disabled because
 # this policy also matches the pods/ephemeralcontainers subresource.
 apiVersion: policies.kyverno.io/v1

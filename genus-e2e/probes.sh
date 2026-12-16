@@ -143,6 +143,8 @@ for line in open(sys.argv[2]):
     if event_id in expected: found[event_id]=obj
 missing=set(expected)-set(found)
 if missing: raise SystemExit(f"Kafka missing event IDs: {sorted(missing)}")
+unexpected=all_ids-set(expected)
+if unexpected: raise SystemExit(f"Kafka contains unexpected event IDs: {sorted(unexpected)}")
 if os.getenv("INVALID_EVENT_ID") in all_ids: raise SystemExit("invalid event unexpectedly reached Kafka")
 for event_id,want in expected.items():
     got=found[event_id]
@@ -212,13 +214,14 @@ hubble_denies() {
   : >"$GENUS_E2E_ARTIFACT_DIR/hubble-s3-dropped.jsonl"
   : >"$GENUS_E2E_ARTIFACT_DIR/hubble-kafka-dropped.jsonl"
   for pod in "${cilium_pods[@]}"; do
-    kubectl exec -n kube-system "$pod" -- hubble observe --since 5m \
+    kubectl exec -n kube-system "$pod" -c cilium-agent -- hubble status >"$GENUS_E2E_ARTIFACT_DIR/hubble-status-$pod.txt"
+    kubectl exec -n kube-system "$pod" -c cilium-agent -- hubble observe --since 5m \
       --from-pod "$NS_ECON/$NETWORK_PROBE_POD" --verdict DROPPED \
-      --drop-reason-desc POLICY_DENIED --port 9090 -o json \
+      --drop-reason-desc POLICY_DENIED --to-port 9090 -o json \
       >>"$GENUS_E2E_ARTIFACT_DIR/hubble-s3-dropped.jsonl"
-    kubectl exec -n kube-system "$pod" -- hubble observe --since 5m \
+    kubectl exec -n kube-system "$pod" -c cilium-agent -- hubble observe --since 5m \
       --from-pod "$NS_ECON/$NETWORK_PROBE_POD" --verdict DROPPED \
-      --drop-reason-desc POLICY_DENIED --port 9093 -o json \
+      --drop-reason-desc POLICY_DENIED --to-port 9093 -o json \
       >>"$GENUS_E2E_ARTIFACT_DIR/hubble-kafka-dropped.jsonl"
   done
   python3 - "$GENUS_E2E_ARTIFACT_DIR/hubble-s3-dropped.jsonl" "$GENUS_E2E_ARTIFACT_DIR/hubble-kafka-dropped.jsonl" "$S3_BACKEND_IPS" "$KAFKA_BACKEND_IPS" "$NS_ECON" "$NETWORK_PROBE_POD" <<'PY'
@@ -276,6 +279,8 @@ for item in payload:
     found[event_id]=item["event"]
 missing=set(expected)-set(found)
 if missing: raise SystemExit(f"OpenMeter missing event IDs: {sorted(missing)}")
+unexpected=set(found)-set(expected)
+if unexpected: raise SystemExit(f"OpenMeter contains unexpected event IDs: {sorted(unexpected)}")
 if os.getenv("INVALID_EVENT_ID") in found: raise SystemExit("invalid event unexpectedly reached OpenMeter")
 for event_id,want in expected.items():
     got=found[event_id]
@@ -353,6 +358,10 @@ with tempfile.TemporaryDirectory(prefix="welkin-parquet-") as temp_dir, duckdb.c
                 continue
             found[event_id]=row
 if set(expected)-set(found): raise SystemExit(f"missing archived event IDs: {sorted(set(expected)-set(found))}")
+unexpected=observed_ids-set(expected)
+if unexpected: raise SystemExit(f"Parquet archive contains unexpected event IDs: {sorted(unexpected)}")
+if duplicate_rows: raise SystemExit(f"Parquet archive contains {duplicate_rows} duplicate event rows")
+if row_count != len(expected): raise SystemExit(f"Parquet row count mismatch: expected {len(expected)}, found {row_count}")
 if os.getenv("INVALID_EVENT_ID") in observed_ids: raise SystemExit("invalid event unexpectedly reached Parquet archive")
 json.dump({"objects":keys,"row_count":row_count,"duplicate_rows":duplicate_rows,"event_ids":sorted(found),"observed_event_ids":sorted(observed_ids)},open(os.path.join(os.path.dirname(sys.argv[1]),"parquet-inspection.json"),"w"),indent=2)
 PY

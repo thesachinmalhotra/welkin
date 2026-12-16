@@ -13,6 +13,14 @@ spec:
     - ports:
       - port: "9093"
         protocol: TCP
+  - toEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: openmeter-system
+        app.kubernetes.io/name: openmeter
+    toPorts:
+    - ports:
+      - port: "8080"
+        protocol: TCP
   endpointSelector:
     matchLabels:
       app.kubernetes.io/name: openmeter-collector

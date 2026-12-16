@@ -22,6 +22,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 for cmd in bash git timoni cue kustomize helm actionlint jq sha256sum; do require_cmd "$cmd"; done
+require_cmd python3
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
@@ -40,6 +41,7 @@ printf '{"auths":{}}\n' > "$DOCKER_CONFIG/config.json"
 git diff --check
 actionlint .github/workflows/*.yaml
 bash genus-e2e/static-contract.sh
+python3 genus-e2e/event-accounting.py --self-test
 while IFS= read -r script; do bash -n "$script" || fail "shell syntax failed: $script"; done \
   < <(find genus-e2e -type f -name '*.sh' -print | sort)
 

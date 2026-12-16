@@ -3,6 +3,7 @@ kind: ValidatingPolicy
 metadata:
   name: restrict-clusterrolebindings
 spec:
+  failurePolicy: Fail
   evaluation:
     background:
       enabled: false
@@ -18,7 +19,7 @@ spec:
       !request.userInfo.username.startsWith('system:serviceaccount:flux-system:') &&
       !request.userInfo.username.startsWith('system:serviceaccount:kyverno:')
   validationActions:
-  - Audit
+  - Deny
   validations:
   - expression: "false"
     message: ClusterRoleBindings may only be created by flux-system / kyverno

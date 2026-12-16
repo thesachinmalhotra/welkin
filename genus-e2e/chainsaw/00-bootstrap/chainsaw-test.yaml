@@ -30,6 +30,15 @@ spec:
                 (availableReplicas > `0`): true
         - assert:
             resource:
+              apiVersion: apps/v1
+              kind: Deployment
+              metadata:
+                name: hubble-relay
+                namespace: kube-system
+              status:
+                (availableReplicas > `0`): true
+        - assert:
+            resource:
               apiVersion: source.toolkit.fluxcd.io/v1
               kind: OCIRepository
               metadata:
@@ -72,6 +81,9 @@ spec:
               status:
                 conditionStatus:
                   ready: true
+              spec:
+                validationActions:
+                - Audit
         - assert:
             resource:
               apiVersion: cilium.io/v2
@@ -80,9 +92,20 @@ spec:
                 name: default-deny-welkin-workloads
               spec:
                 ingress:
-                  - {}
+                - fromEntities:
+                  - host
+                  toPorts:
+                  - ports:
+                    - port: "8080"
+                      protocol: TCP
+                    - port: "4195"
+                      protocol: TCP
+                    - port: "8000"
+                      protocol: TCP
+                    - port: "8123"
+                      protocol: TCP
                 egress:
-                  - {}
+                - {}
         - assert:
             resource:
               apiVersion: policies.kyverno.io/v1
@@ -92,6 +115,12 @@ spec:
               status:
                 conditionStatus:
                   ready: true
+              spec:
+                validationActions:
+                - Deny
+        - script:
+            workDir: /workspace
+            content: bash /workspace/genus-e2e/scripts/check-kyverno-crb-admission.sh
         - assert:
             resource:
               apiVersion: kafka.strimzi.io/v1beta2

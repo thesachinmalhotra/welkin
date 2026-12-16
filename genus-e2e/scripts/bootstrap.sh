@@ -15,10 +15,12 @@ test -n "$api_server_ip"
 helm upgrade --install cilium cilium/cilium --version 1.17.16 --namespace kube-system \
   --set ipam.mode=kubernetes --set kubeProxyReplacement=true \
   --set k8sServiceHost="$api_server_ip" --set k8sServicePort=6443 \
-  --set hubble.relay.enabled=true --set encryption.enabled=true --set encryption.type=wireguard
+  --set hubble.enabled=true --set hubble.relay.enabled=true \
+  --set encryption.enabled=true --set encryption.type=wireguard
 kubectl -n kube-system wait --for=condition=Ready pod -l k8s-app=cilium --timeout=300s
 kubectl -n kube-system rollout status deployment/cilium-operator --timeout=300s
 kubectl -n kube-system rollout status daemonset/cilium --timeout=300s
+kubectl -n kube-system rollout status deployment/hubble-relay --timeout=180s
 kubectl wait --for=condition=Ready nodes --all --timeout=300s
 
 flux install --version=v2.8.0 --components=source-controller,helm-controller,kustomize-controller,notification-controller

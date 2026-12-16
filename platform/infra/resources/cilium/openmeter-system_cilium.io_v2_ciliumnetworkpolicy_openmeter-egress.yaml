@@ -37,6 +37,9 @@ spec:
     - matchLabels:
         app.kubernetes.io/name: welkin-economic
         k8s:io.kubernetes.pod.namespace: welkin-system
+    - matchLabels:
+        app.kubernetes.io/name: openmeter-collector
+        k8s:io.kubernetes.pod.namespace: welkin-system
     toPorts:
     - ports:
       - port: "8080"

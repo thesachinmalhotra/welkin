@@ -258,8 +258,26 @@ PY
 write_evidence() {
   python3 - "$GENUS_E2E_ARTIFACT_DIR/certification.json" "$ASSERTIONS" <<'PY'
 import json,os,sys,subprocess
-def ids(path): return [x.strip() for x in open(path) if x.strip()]
+def ids(path): return sorted(x.strip() for x in open(path) if x.strip())
 assertions=[json.loads(line) for line in open(sys.argv[2]) if line.strip()]
+artifact_digest=os.environ.get("ARTIFACT_DIGEST","")
+if len(artifact_digest) != 71 or not artifact_digest.startswith("sha256:") or any(char not in "0123456789abcdef" for char in artifact_digest[7:]):
+  raise SystemExit("certification requires the verified immutable sha256 artifact digest")
+baseline_ids=ids(os.environ["BASELINE_IDS"])
+meter_ids=ids(os.environ["METER_IDS"])
+outage_ids=ids(os.environ["OUTAGE_IDS"])
+all_ids=ids(os.environ["ALL_EVENT_IDS_FILE"])
+if (len(baseline_ids),len(meter_ids),len(outage_ids),len(all_ids)) != (5,3,80,88):
+  raise SystemExit(f"event accounting mismatch: baseline={len(baseline_ids)}, meter={len(meter_ids)}, outage={len(outage_ids)}, total={len(all_ids)}")
+if len(set(all_ids)) != 88:
+  raise SystemExit("final certification event ID list contains duplicates")
+expected_ids=set(baseline_ids+meter_ids+outage_ids)
+if set(all_ids) != expected_ids:
+  raise SystemExit("final certification IDs do not equal the baseline, meter, and outage ID sets")
+with open(os.environ["ALL_EVENT_EVENTS_FILE"], encoding="utf-8") as events_file:
+  payload_ids=[json.loads(line)["id"] for line in events_file if line.strip()]
+if len(payload_ids) != 88 or len(set(payload_ids)) != 88 or set(payload_ids) != expected_ids:
+  raise SystemExit("final certification payloads do not contain the exact 88 accepted event IDs")
 pods=json.loads(subprocess.check_output(["kubectl","get","pods","-A","-o","json"],text=True))
 images=[]
 for pod in pods.get("items",[]):
@@ -276,8 +294,9 @@ data={
  "cluster_context":subprocess.check_output(["kubectl","config","current-context"],text=True).strip(),
  "environment":{"kubernetes":"1.32.8","kind_action":"v1.14.0","kind_node_image":"kindest/node:v1.32.8@sha256:abd489f042d2b644e2d033f5c2d900bc707798d075e8186cb65e3f1367a9d5a1","cilium":"1.17.16","flux":"2.8.0","kyverno":"1.19.2","kyverno_chart":"3.9.2","strimzi":"0.45.2","kafka":"3.9.2","cnpg_chart":"0.29.2","clickhouse_chart":"0.3.13","dagger":"0.21.12","chainsaw":"0.2.15","go":"1.26.12"},
  "image_digests":images,
- "load":{"baseline":len(ids(os.environ["BASELINE_IDS"])),"meter":len(ids(os.environ["METER_IDS"])),"outage":len(ids(os.environ["OUTAGE_IDS"])),"total":len(ids(os.environ["ALL_EVENT_IDS_FILE"])),"concurrency":8},
- "event_ids":{"baseline":ids(os.environ["BASELINE_IDS"]),"meter":ids(os.environ["METER_IDS"]),"outage":ids(os.environ["OUTAGE_IDS"])},
+ "load":{"baseline":len(baseline_ids),"meter":len(meter_ids),"outage":len(outage_ids),"total":len(all_ids),"concurrency":8},
+ "event_ids":{"baseline":baseline_ids,"meter":meter_ids,"outage":outage_ids},
+ "security_controls":{"restricted_pss":{"validation_actions":["Audit"],"admission_enforced":False,"policy_evaluation_tests":"passed"},"restrict_clusterrolebindings":{"validation_actions":["Deny"],"live_admission_probe":{"method":"server-side dry-run","result":"passed","denied_actor":"system:serviceaccount:default:untrusted","exempted_actors":["system:serviceaccount:flux-system:kustomize-controller","system:serviceaccount:flux-system:helm-controller","system:serviceaccount:kyverno:kyverno-admission-controller"]}}},
  "invalid_event":{"id":os.environ["INVALID_EVENT_ID"],"http_status":400,"response":json.load(open(os.path.join(os.path.dirname(sys.argv[1]),"invalid-event-response.json")))},
  "economic_meter":{"slug":"kubernetes_pod_exec_time","event_type":"kube-pod-exec-time","aggregation":"SUM","group_by":{"pod_namespace":"genus-e2e","pod_name":"meter-probe"},"baseline":{"expected":4.0,"observed":float(os.environ["METER_BASELINE_OBSERVED"]),"query":json.load(open(os.path.join(os.path.dirname(sys.argv[1]),"meter-query-baseline.json")))},"during_outage":{"expected":7.0,"observed":float(os.environ["METER_OUTAGE_OBSERVED"]),"query":json.load(open(os.path.join(os.path.dirname(sys.argv[1]),"meter-query-outage.json")))}},
  "archive_health":{"pod":os.environ["ARCHIVE_POD"],"restarts":{"before":int(os.environ["ARCHIVE_RESTARTS_BEFORE"]),"during_outage":int(os.environ["ARCHIVE_RESTARTS_DURING"]),"after_recovery":int(os.environ["ARCHIVE_RESTARTS_AFTER"])},"ready_during_outage":os.environ["ARCHIVE_READY_DURING"],"ready_after_recovery":os.environ["ARCHIVE_READY_AFTER"],"outage_logs":"archive-outage.log"},
@@ -333,9 +352,11 @@ METER_TO="$(date -u -d '2 minutes' +%Y-%m-%dT%H:%M:%SZ)"
 post_meter_events "$GENUS_E2E_ARTIFACT_DIR/meter-baseline-ids.txt" "$GENUS_E2E_ARTIFACT_DIR/meter-baseline-events.jsonl"
 METER_ACCEPTED="$(timestamp)"
 cat "$GENUS_E2E_ARTIFACT_DIR/meter-baseline-ids.txt" >"$METER_IDS"
-cat "$GENUS_E2E_ARTIFACT_DIR/baseline-events.jsonl" "$GENUS_E2E_ARTIFACT_DIR/meter-baseline-events.jsonl" >"$GENUS_E2E_ARTIFACT_DIR/meter-events.jsonl"
-cat "$BASELINE_IDS" "$METER_IDS" >"$ALL_EVENT_IDS_FILE"
-cat "$GENUS_E2E_ARTIFACT_DIR/baseline-events.jsonl" "$GENUS_E2E_ARTIFACT_DIR/meter-events.jsonl" >"$ALL_EVENT_EVENTS_FILE"
+python3 genus-e2e/event-accounting.py \
+  --events "$GENUS_E2E_ARTIFACT_DIR/baseline-events.jsonl" \
+  --events "$GENUS_E2E_ARTIFACT_DIR/meter-baseline-events.jsonl" \
+  --ids "$BASELINE_IDS" --ids "$GENUS_E2E_ARTIFACT_DIR/meter-baseline-ids.txt" \
+  --expected-count 7 --output-events "$ALL_EVENT_EVENTS_FILE" --output-ids "$ALL_EVENT_IDS_FILE"
 export METER_FROM METER_TO METER_ACCEPTED
 METER_EXPECTED_SUM=4.0; export METER_EXPECTED_SUM
 wait_until 60 kafka_has_all_events || fail "baseline events missing from Kafka"
@@ -366,14 +387,19 @@ OUTAGE_CONFIRMED="$(timestamp)"; export OUTAGE_CONFIRMED
 post_events outage "$EVENT_COUNT" "$OUTAGE_IDS"
 post_outage_meter_event "$GENUS_E2E_ARTIFACT_DIR/meter-outage-ids.txt" "$GENUS_E2E_ARTIFACT_DIR/meter-outage-events.jsonl"
 cat "$GENUS_E2E_ARTIFACT_DIR/meter-outage-ids.txt" >>"$METER_IDS"
-cat "$GENUS_E2E_ARTIFACT_DIR/meter-outage-events.jsonl" >>"$GENUS_E2E_ARTIFACT_DIR/meter-events.jsonl"
 METER_OUTAGE_ACCEPTED="$(timestamp)"; export METER_OUTAGE_ACCEPTED
 OUTAGE_ACCEPTED="$(timestamp)"; export OUTAGE_ACCEPTED
 METER_TO="$(date -u -d '2 minutes' +%Y-%m-%dT%H:%M:%SZ)"
 METER_EXPECTED_SUM=7.0
 export METER_TO METER_EXPECTED_SUM METER_OUTAGE_ACCEPTED
-cat "$BASELINE_IDS" "$METER_IDS" "$OUTAGE_IDS" >"$ALL_EVENT_IDS_FILE"
-cat "$GENUS_E2E_ARTIFACT_DIR/baseline-events.jsonl" "$GENUS_E2E_ARTIFACT_DIR/meter-events.jsonl" "$GENUS_E2E_ARTIFACT_DIR/outage-events.jsonl" >"$ALL_EVENT_EVENTS_FILE"
+python3 genus-e2e/event-accounting.py \
+  --events "$GENUS_E2E_ARTIFACT_DIR/baseline-events.jsonl" \
+  --events "$GENUS_E2E_ARTIFACT_DIR/meter-baseline-events.jsonl" \
+  --events "$GENUS_E2E_ARTIFACT_DIR/outage-events.jsonl" \
+  --events "$GENUS_E2E_ARTIFACT_DIR/meter-outage-events.jsonl" \
+  --ids "$BASELINE_IDS" --ids "$GENUS_E2E_ARTIFACT_DIR/meter-baseline-ids.txt" \
+  --ids "$OUTAGE_IDS" --ids "$GENUS_E2E_ARTIFACT_DIR/meter-outage-ids.txt" \
+  --expected-count 88 --output-events "$ALL_EVENT_EVENTS_FILE" --output-ids "$ALL_EVENT_IDS_FILE"
 wait_until 90 kafka_has_all_events || fail "outage batch missing from Kafka"
 wait_until 90 openmeter_has_all_events || fail "Economic did not process outage batch"
 wait_until 180 meter_has_expected_sum || fail "Economic meter did not process usage while Archive storage was unavailable"

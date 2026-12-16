@@ -6,10 +6,10 @@ policy="$ROOT/platform/infra/resources/kyverno/policies.kyverno.io_v1_validating
 resource="$ROOT/genus-e2e/kyverno/crb/resource.yaml"
 fixtures="$ROOT/genus-e2e/kyverno/crb"
 
-assert_rejected() {
+assert_policy_violation() {
   local actor="$1" output
   if output="$(kyverno apply "$policy" --resource "$resource" --userinfo "$fixtures/userinfo-$actor.yaml" --warnings-as-errors 2>&1)"; then
-    echo "FAIL: $actor ServiceAccount was not audited for ClusterRoleBinding creation" >&2
+    echo "FAIL: $actor ServiceAccount did not violate the ClusterRoleBinding policy" >&2
     exit 1
   fi
   if ! grep -Fq 'ClusterRoleBindings may only be created by flux-system / kyverno' <<< "$output"; then
@@ -17,7 +17,7 @@ assert_rejected() {
     echo "FAIL: $actor policy evaluation failed for an unexpected reason" >&2
     exit 1
   fi
-  echo "PASS: non-platform actor $actor is audited"
+  echo "PASS: non-platform actor $actor violates the ClusterRoleBinding policy"
 }
 
 assert_exempt() {
@@ -31,6 +31,6 @@ assert_exempt() {
   echo "PASS: platform actor $actor is exempt"
 }
 
-assert_rejected outsider
+assert_policy_violation outsider
 assert_exempt flux
 assert_exempt kyverno

@@ -20,6 +20,22 @@ spec:
       - postgresql
       - clickhouse
   ingress:
-  - {}
+  # Kubelet probes and the test harness' API port-forwards originate from the
+  # node host identity. Keep that exception limited to the known service and
+  # health ports; workload-to-workload ingress remains governed by app policies.
+  - fromEntities:
+    - host
+    toPorts:
+    - ports:
+      - port: "8080"
+        protocol: TCP
+      - port: "4195"
+        protocol: TCP
+      - port: "8000"
+        protocol: TCP
+      - port: "8123"
+        protocol: TCP
+  # An empty rule object denies all egress. An empty list would not activate
+  # Cilium's egress default-deny direction.
   egress:
   - {}
