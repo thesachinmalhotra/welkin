@@ -190,6 +190,7 @@ python3 -m venv /opt/genus-venv
 		WithEnvVariable("GITHUB_RUN_ID", os.Getenv("GITHUB_RUN_ID")).
 		WithEnvVariable("GITHUB_RUN_ATTEMPT", os.Getenv("GITHUB_RUN_ATTEMPT")).
 		WithEnvVariable("GENUS_E2E_ARTIFACT_DIR", "/tmp/genus-e2e").
+		WithExec([]string{"mkdir", "-p", "/tmp/genus-e2e"}).
 		WithEnvVariable("GENUS_E2E_TEST_DIR", testDir)
 	if token := os.Getenv("GITHUB_TOKEN"); token != "" {
 		container = container.WithSecretVariable("GITHUB_TOKEN", client.SetSecret("github-token", token))
