@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-helm repo add altinity https://helm.altinity.com
-helm repo update
 kubectl create namespace openmeter-system --dry-run=client -o yaml | kubectl apply -f -
 kubectl apply -f genus-e2e/fixtures/cnpg-operator.yaml
 kubectl -n flux-system wait --for=condition=Ready helmrepository/cnpg --timeout=180s
@@ -61,9 +59,12 @@ kubectl -n openmeter-system create secret generic welkin-clickhouse-auth \
 rm -f /tmp/clickhouse-tls.key
 rm -f /tmp/clickhouse-tls.crt
 kubectl apply -f genus-e2e/fixtures/clickhouse-init.yaml
-helm upgrade --install clickhouse altinity/clickhouse --version 0.3.13 \
-  --namespace openmeter-system --create-namespace \
-  --values genus-e2e/fixtures/clickhouse-values.yaml --wait --timeout 10m
+kubectl -n flux-system create configmap clickhouse-values \
+  --from-file=values.yaml=genus-e2e/fixtures/clickhouse-values.yaml \
+  --dry-run=client -o yaml | kubectl apply -f -
+kubectl apply -f genus-e2e/fixtures/clickhouse-operator.yaml
+kubectl -n flux-system wait --for=condition=Ready helmrepository/altinity --timeout=180s
+kubectl -n flux-system wait --for=condition=Ready helmrelease/clickhouse --timeout=600s
 kubectl -n openmeter-system wait \
   --for=jsonpath='{.status.status}'=Completed \
   clickhouseinstallations.clickhouse.altinity.com/clickhouse --timeout=600s

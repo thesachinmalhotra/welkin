@@ -104,12 +104,31 @@ helm template strimzi "${STRIMZI_REPO}/${STRIMZI_CHART}" --version "$STRIMZI_VER
 helm template kyverno "${KYVERNO_REPO}/${KYVERNO_CHART}" --version "$KYVERNO_VERSION" \
   --kube-version "$KUBERNETES_VERSION" --namespace kyverno -f "$TMP/kyverno-values.yaml" > "$TMP/kyverno-chart.yaml"
 
+# Disposable operators are installed through Flux because their charts create
+# cluster-scoped RBAC. Render the exact pinned charts before cluster creation so
+# their privileged resources and the values consumed by their HelmReleases are checked.
+helm repo add altinity https://helm.altinity.com --force-update >/dev/null
+helm repo add cnpg https://cloudnative-pg.github.io/charts --force-update >/dev/null
+helm template clickhouse altinity/clickhouse --version 0.3.13 \
+  --kube-version "$KUBERNETES_VERSION" --namespace openmeter-system \
+  -f genus-e2e/fixtures/clickhouse-values.yaml > "$TMP/clickhouse-chart.yaml"
+helm template cnpg cnpg/cloudnative-pg --version 0.29.2 \
+  --kube-version "$KUBERNETES_VERSION" --namespace cnpg-system > "$TMP/cnpg-chart.yaml"
+
 has 'app.kubernetes.io/instance: collector' "$TMP/collector-chart.yaml"
 has 'app.kubernetes.io/instance: economic' "$TMP/economic-chart.yaml"
 has 'app.kubernetes.io/instance: archive' "$TMP/archive-chart.yaml"
 has 'app.kubernetes.io/instance: openmeter' "$TMP/openmeter-chart.yaml"
 has 'name: validatingpolicies.policies.kyverno.io' "$TMP/kyverno-chart.yaml"
 has 'name: mutatingpolicies.policies.kyverno.io' "$TMP/kyverno-chart.yaml"
+has 'kind: ClusterRoleBinding' "$TMP/clickhouse-chart.yaml"
+has 'kind: ClusterRoleBinding' "$TMP/cnpg-chart.yaml"
+has 'helm.sh/hook: pre-install,pre-upgrade' "$TMP/clickhouse-chart.yaml"
+has 'app.kubernetes.io/version: "0.27.2"' "$TMP/clickhouse-chart.yaml"
+has 'app.kubernetes.io/name: operator' "$TMP/clickhouse-chart.yaml"
+has 'app.kubernetes.io/instance: clickhouse' "$TMP/clickhouse-chart.yaml"
+has 'version: "0.3.13"' genus-e2e/fixtures/clickhouse-operator.yaml
+has 'version: "0.29.2"' genus-e2e/fixtures/cnpg-operator.yaml
 
 if grep -E -i 'bitnami|altinity|bitnamilegacy' "$TMP/openmeter-chart.yaml"; then
   fail "OpenMeter chart still renders bundled or legacy stateful dependencies"

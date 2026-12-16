@@ -8,6 +8,16 @@ spec:
     matchLabels:
       app.kubernetes.io/name: clickhouse
   ingress:
+  # Altinity Operator 0.27.2 defaults to HTTP port 8123 for metrics and schema maintenance.
+  - fromEndpoints:
+    - matchLabels:
+        app.kubernetes.io/name: operator
+        app.kubernetes.io/instance: clickhouse
+        k8s:io.kubernetes.pod.namespace: openmeter-system
+    toPorts:
+    - ports:
+      - port: "8123"
+        protocol: TCP
   - fromEndpoints:
     - matchLabels:
         app.kubernetes.io/name: openmeter

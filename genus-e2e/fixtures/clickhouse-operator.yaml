@@ -1,0 +1,34 @@
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: HelmRepository
+metadata:
+  name: altinity
+  namespace: flux-system
+spec:
+  interval: 10m
+  url: https://helm.altinity.com
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: clickhouse
+  namespace: flux-system
+spec:
+  interval: 10m
+  timeout: 10m
+  releaseName: clickhouse
+  targetNamespace: openmeter-system
+  install:
+    createNamespace: true
+  chart:
+    spec:
+      chart: clickhouse
+      version: "0.3.13"
+      interval: 1m
+      sourceRef:
+        kind: HelmRepository
+        name: altinity
+        namespace: flux-system
+  valuesFrom:
+    - kind: ConfigMap
+      name: clickhouse-values
+      valuesKey: values.yaml
