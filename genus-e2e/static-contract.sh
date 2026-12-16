@@ -270,6 +270,9 @@ has 'port: "9440"' "$CH"
 has 'app.kubernetes.io/name: operator' "$CH"
 has 'app.kubernetes.io/instance: clickhouse' "$CH"
 has 'port: "8123"' "$CH"
+if grep -Eq '^  ingress:' "$ROOT/platform/infra/resources/cilium/welkin-system_cilium.io_v2_ciliumnetworkpolicy_collector-egress.yaml"; then
+  fail "collector ingress must remain restricted by the clusterwide host-only default-deny rule"
+fi
 has 'kind: HelmRepository' "$ROOT/genus-e2e/fixtures/clickhouse-operator.yaml"
 has 'name: altinity' "$ROOT/genus-e2e/fixtures/clickhouse-operator.yaml"
 has 'kind: HelmRelease' "$ROOT/genus-e2e/fixtures/clickhouse-operator.yaml"
