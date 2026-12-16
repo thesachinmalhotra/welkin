@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-helm repo add cnpg https://cloudnative-pg.github.io/charts
 helm repo add altinity https://helm.altinity.com
 helm repo update
 kubectl create namespace openmeter-system --dry-run=client -o yaml | kubectl apply -f -
-helm upgrade --install cnpg cnpg/cloudnative-pg --version 0.29.2 \
-  --namespace cnpg-system --create-namespace --wait --timeout 10m
+kubectl apply -f genus-e2e/fixtures/cnpg-operator.yaml
+kubectl -n flux-system wait --for=condition=Ready helmrepository/cnpg --timeout=180s
+kubectl -n flux-system wait --for=condition=Ready helmrelease/cnpg --timeout=600s
 kubectl apply -f genus-e2e/fixtures/postgres.yaml
 kubectl wait --for=condition=Ready cluster/postgres -n openmeter-system --timeout=600s
 
