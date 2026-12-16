@@ -2,7 +2,6 @@ clickhouse:
   users:
     - name: welkin
       hostIP: "0.0.0.0/0"
-      accessManagement: 1
       password_secret_name: welkin-clickhouse-auth
       grants:
         - "GRANT ALL ON openmeter.*"

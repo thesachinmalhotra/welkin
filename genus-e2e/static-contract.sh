@@ -172,6 +172,10 @@ has 'welkin-kafka-cluster-ca-cert' "$ROOT/genus-e2e/scripts/reconcile-runtime.sh
 has 'CLICKHOUSE_ADDRESS: clickhouse-service.openmeter-system.svc.cluster.local:9440' "$RUNTIME"
 has '/etc/clickhouse-server/secrets.d/server.crt/welkin-clickhouse-tls/tls.crt' "$ROOT/genus-e2e/fixtures/clickhouse-values.yaml"
 has '/etc/clickhouse-server/secrets.d/server.key/welkin-clickhouse-tls/tls.key' "$ROOT/genus-e2e/fixtures/clickhouse-values.yaml"
+has 'GRANT ALL ON openmeter.*' "$ROOT/genus-e2e/fixtures/clickhouse-values.yaml"
+if grep -q 'accessManagement:' "$ROOT/genus-e2e/fixtures/clickhouse-values.yaml"; then
+  fail "ClickHouse users cannot combine grants with access_management"
+fi
 
 # Kafka probe cannot consume or mutate the Archive group's offsets.
 has 'name: genus-e2e-probe' "$ROOT/genus-e2e/fixtures/kafka-probe-user.yaml"
