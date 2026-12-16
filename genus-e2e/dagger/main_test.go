@@ -40,16 +40,24 @@ func TestRewriteKubeconfigRoutesThroughDaggerHostService(t *testing.T) {
 	}
 }
 
-func TestRewriteKubeconfigRejectsAmbiguousClusters(t *testing.T) {
-	input := []byte(`{"clusters":[{"cluster":{}},{"cluster":{}}]}`)
-	if _, err := rewriteKubeconfig(input); err == nil {
-		t.Fatal("expected multiple clusters to be rejected")
+func TestRewriteKubeconfigRejectsInvalidEndpoints(t *testing.T) {
+	tests := map[string]string{
+		"malformed JSON":     `{"clusters":[`,
+		"missing clusters":   `{}`,
+		"ambiguous clusters": `{"clusters":[{"cluster":{}},{"cluster":{}}]}`,
+		"invalid cluster":    `{"clusters":[null]}`,
+		"missing cluster":    `{"clusters":[{"name":"kind"}]}`,
+		"missing server":     `{"clusters":[{"cluster":{}}]}`,
+		"non-loopback host":  `{"clusters":[{"cluster":{"server":"https://cluster.example:6443"}}]}`,
+		"missing port":       `{"clusters":[{"cluster":{"server":"https://127.0.0.1"}}]}`,
+		"wrong scheme":       `{"clusters":[{"cluster":{"server":"http://127.0.0.1:6443"}}]}`,
+		"malformed URL":      `{"clusters":[{"cluster":{"server":"://127.0.0.1:6443"}}]}`,
 	}
-}
-
-func TestRewriteKubeconfigRejectsNonLoopbackAPI(t *testing.T) {
-	input := []byte(`{"clusters":[{"name":"remote","cluster":{"server":"https://cluster.example:6443"}}]}`)
-	if _, err := rewriteKubeconfig(input); err == nil {
-		t.Fatal("expected non-loopback API endpoint to be rejected")
+	for name, input := range tests {
+		t.Run(name, func(t *testing.T) {
+			if _, err := rewriteKubeconfig([]byte(input)); err == nil {
+				t.Fatal("expected invalid kubeconfig to be rejected")
+			}
+		})
 	}
 }

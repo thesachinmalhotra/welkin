@@ -18,14 +18,13 @@ OUTAGE_ACTIVE=0
 RUN_ID="$(python3 -c 'import uuid; print(uuid.uuid4().hex)')"
 RUN_STARTED_AT="$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)"
 export RUN_ID RUN_STARTED_AT
-S3_REPLICAS="$(kubectl get deploy/s3mock -n "$NS_WELKIN" -o jsonpath='{.spec.replicas}')"
-OPENMETER_TOKEN="$(kubectl get secret welkin-openmeter-token -n "$NS_WELKIN" -o jsonpath='{.data.OPENMETER_API_KEY}' | base64 -d)"
-ARCHIVE_ACCESS_KEY_ID="$(kubectl get secret welkin-archive-s3 -n "$NS_WELKIN" -o jsonpath='{.data.ARCHIVE_ACCESS_KEY_ID}' | base64 -d)"
-ARCHIVE_SECRET_ACCESS_KEY="$(kubectl get secret welkin-archive-s3 -n "$NS_WELKIN" -o jsonpath='{.data.ARCHIVE_SECRET_ACCESS_KEY}' | base64 -d)"
-export OPENMETER_TOKEN ARCHIVE_ACCESS_KEY_ID ARCHIVE_SECRET_ACCESS_KEY
 timestamp() { date -u +%Y-%m-%dT%H:%M:%S.%NZ; }
 ASSERTIONS="$GENUS_E2E_ARTIFACT_DIR/assertions.jsonl"
 : >"$ASSERTIONS"
+S3_REPLICAS=""
+OPENMETER_TOKEN=""
+ARCHIVE_ACCESS_KEY_ID=""
+ARCHIVE_SECRET_ACCESS_KEY=""
 pass() {
   echo "PASS: $1"
   python3 -c 'import json,sys; print(json.dumps({"assertion":sys.argv[1],"result":"PASS","observed_at":sys.argv[2]}))' "$1" "$(timestamp)" >>"$ASSERTIONS"
@@ -108,6 +107,12 @@ cleanup() {
     python3 - "$GENUS_E2E_ARTIFACT_DIR/certification.partial.json" "$ASSERTIONS" <<'PY'
 import json,os,sys
 assertions=[json.loads(line) for line in open(sys.argv[2]) if line.strip()]
+def delivery(batch):
+  attempted_path=os.path.join(os.path.dirname(sys.argv[1]),batch+"-events.jsonl")
+  accepted_path=os.path.join(os.path.dirname(sys.argv[1]),batch+"-ids.txt")
+  attempted=sum(1 for line in open(attempted_path) if line.strip()) if os.path.exists(attempted_path) else 0
+  accepted=[line.strip() for line in open(accepted_path) if line.strip()] if os.path.exists(accepted_path) else []
+  return {"attempted":attempted,"accepted":len(accepted),"accepted_ids":accepted}
 json.dump({
   "suite":"Genus E2E",
   "result":"FAIL",
@@ -117,7 +122,8 @@ json.dump({
   "run_id":os.getenv("RUN_ID",""),
   "started_at":os.getenv("RUN_STARTED_AT",""),
   "assertions":assertions,
-  "timeline":{key:os.getenv(key) for key in ("OUTAGE_STARTED","OUTAGE_CONFIRMED","OUTAGE_ACCEPTED","STORAGE_RECOVERED","ARCHIVED")}
+  "event_delivery":{name:delivery(name) for name in ("baseline","meter-baseline","outage","meter-outage")},
+  "timeline":{key:os.getenv(key) for key in ("OUTAGE_STARTED","OUTAGE_CONFIRMED","METER_OUTAGE_ACCEPTED","OUTAGE_ACCEPTED","STORAGE_RECOVERED","ARCHIVED")}
 },open(sys.argv[1],"w"),indent=2,sort_keys=True)
 PY
   fi
@@ -125,11 +131,18 @@ PY
 }
 trap cleanup EXIT
 
+S3_REPLICAS="$(kubectl get deploy/s3mock -n "$NS_WELKIN" -o jsonpath='{.spec.replicas}')"
+OPENMETER_TOKEN="$(kubectl get secret welkin-openmeter-token -n "$NS_WELKIN" -o jsonpath='{.data.OPENMETER_API_KEY}' | base64 -d)"
+ARCHIVE_ACCESS_KEY_ID="$(kubectl get secret welkin-archive-s3 -n "$NS_WELKIN" -o jsonpath='{.data.ARCHIVE_ACCESS_KEY_ID}' | base64 -d)"
+ARCHIVE_SECRET_ACCESS_KEY="$(kubectl get secret welkin-archive-s3 -n "$NS_WELKIN" -o jsonpath='{.data.ARCHIVE_SECRET_ACCESS_KEY}' | base64 -d)"
+export OPENMETER_TOKEN ARCHIVE_ACCESS_KEY_ID ARCHIVE_SECRET_ACCESS_KEY
+
 post_events() {
   python3 - "$COLLECTOR_URL" "$RUN_ID" "$1" "$2" "$CONCURRENCY" "$3" <<'PY'
 import concurrent.futures, datetime, json, sys, urllib.error, urllib.request
 url, run_id, label = sys.argv[1:4]
 count, workers, path = int(sys.argv[4]), int(sys.argv[5]), sys.argv[6]
+events_path=path.replace("-ids.txt","-events.jsonl")
 events=[]
 for i in range(1,count+1):
     event_id=f"genus-{run_id}-{label}-{i:04d}"
@@ -137,6 +150,10 @@ for i in range(1,count+1):
            "time":datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00","Z"),
            "subject":f"{label}-{i}","data":{"scenario":label,"sequence":i}}
     events.append((event_id,event,json.dumps(event,separators=(",",":")).encode()))
+with open(path,"w") as accepted_file:
+    accepted_file.write("")
+with open(events_path,"w") as events_file:
+    events_file.write("\n".join(json.dumps(event,separators=(",",":")) for _,event,_ in events)+"\n")
 def post(item):
     event_id,event,body=item
     request=urllib.request.Request(url,data=body,headers={"Content-Type":"application/json"},method="POST")
@@ -146,12 +163,20 @@ def post(item):
     except urllib.error.HTTPError as error:
         raise RuntimeError(f"{event_id}: HTTP {error.code}: {error.read().decode(errors='replace')}") from error
     return event_id
+accepted=[]
+failures=[]
 with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
-    accepted=list(pool.map(post,events))
-open(path,"w").write("\n".join(accepted)+"\n")
-events_path=path.replace("-ids.txt","-events.jsonl")
-open(events_path,"w").write("\n".join(json.dumps(event,separators=(",",":")) for _,event,_ in events)+"\n")
+    futures={pool.submit(post,event):event[0] for event in events}
+    for future in concurrent.futures.as_completed(futures):
+        try:
+            accepted.append(future.result())
+            with open(path,"a") as accepted_file:
+                accepted_file.write(accepted[-1]+"\n")
+        except Exception as error:
+            failures.append(str(error))
 print(f"accepted {len(accepted)} events at concurrency {workers}")
+if failures:
+    raise SystemExit(f"{len(failures)} of {len(events)} events failed; accepted IDs and attempted payloads were preserved: " + "; ".join(failures))
 PY
 }
 post_meter_events() {
@@ -170,6 +195,10 @@ for index,value in enumerate(values,1):
       "subject":"genus-e2e/meter-probe",
       "data":{"duration_seconds":value,"pod_namespace":"genus-e2e","pod_name":"meter-probe"}
     }
+    events.append(event)
+open(ids_path,"w").write("")
+open(events_path,"w").write("\n".join(json.dumps(event,separators=(",",":")) for event in events)+"\n")
+for event in events:
     body=json.dumps(event,separators=(",",":")).encode()
     request=urllib.request.Request(url,data=body,headers={"Content-Type":"application/json"},method="POST")
     try:
@@ -177,9 +206,8 @@ for index,value in enumerate(values,1):
             if response.status != 204: raise RuntimeError(f"{event['id']}: expected 204, got {response.status}")
     except urllib.error.HTTPError as error:
         raise RuntimeError(f"{event['id']}: HTTP {error.code}: {error.read().decode(errors='replace')}") from error
-    events.append(event)
-open(ids_path,"w").write("\n".join(event["id"] for event in events)+"\n")
-open(events_path,"w").write("\n".join(json.dumps(event,separators=(",",":")) for event in events)+"\n")
+    with open(ids_path,"a") as accepted_file:
+        accepted_file.write(event["id"]+"\n")
 print(f"accepted {len(events)} economic-meter events")
 PY
 }
@@ -196,6 +224,8 @@ event={
   "subject":"genus-e2e/meter-probe",
   "data":{"duration_seconds":3.0,"pod_namespace":"genus-e2e","pod_name":"meter-probe"}
 }
+open(ids_path,"w").write("")
+open(events_path,"w").write(json.dumps(event,separators=(",",":"))+"\n")
 body=json.dumps(event,separators=(",",":")).encode()
 request=urllib.request.Request(url,data=body,headers={"Content-Type":"application/json"},method="POST")
 try:
@@ -203,12 +233,13 @@ try:
         if response.status != 204: raise RuntimeError(f"{event['id']}: expected 204, got {response.status}")
 except urllib.error.HTTPError as error:
     raise RuntimeError(f"{event['id']}: HTTP {error.code}: {error.read().decode(errors='replace')}") from error
-open(ids_path,"w").write(event["id"]+"\n")
-open(events_path,"w").write(json.dumps(event,separators=(",",":"))+"\n")
+with open(ids_path,"a") as accepted_file:
+    accepted_file.write(event["id"]+"\n")
 print(f"accepted outage meter event {event['id']}")
 PY
 }
 reject_invalid_event() {
+  # Welkin's collector contract intentionally requires subject; CloudEvents core marks it optional.
   INVALID_EVENT_ID="genus-$RUN_ID-invalid-0001"
   local payload status
   payload="$(python3 - "$INVALID_EVENT_ID" <<'PY'
@@ -218,7 +249,7 @@ PY
 )"
   status="$(curl -sS --max-time 15 -o "$GENUS_E2E_ARTIFACT_DIR/invalid-event-response.json" -w '%{http_code}' \
     -H 'Content-Type: application/json' --data "$payload" "$COLLECTOR_URL")"
-  [[ "$status" == 400 ]] || fail "Collector returned HTTP $status for a CloudEvent missing required subject"
+  [[ "$status" == 400 ]] || fail "Collector returned HTTP $status for an event missing Welkin-required subject"
   jq -e '.status == 400 and .title == "Bad Request"' "$GENUS_E2E_ARTIFACT_DIR/invalid-event-response.json" >/dev/null \
     || fail "Collector 400 response did not contain the expected problem details"
   export INVALID_EVENT_ID
@@ -243,7 +274,7 @@ data={
  "artifact":{"reference":os.getenv("ARTIFACT",""),"digest":os.getenv("ARTIFACT_DIGEST","")},
  "run_id":os.environ["RUN_ID"],"started_at":os.environ["RUN_STARTED_AT"],
  "cluster_context":subprocess.check_output(["kubectl","config","current-context"],text=True).strip(),
- "environment":{"kubernetes":"1.32.8","kind_action":"v1.14.0","kind_node_image":"kindest/node:v1.32.8@sha256:abd489f042d2b644e2d033f5c2d900bc707798d075e8186cb65e3f1367a9d5a1","cilium":"1.17.16","flux":"2.8.0","kyverno":"1.19.2","kyverno_chart":"3.9.2","strimzi":"0.45.2","kafka":"3.9.2","cnpg_chart":"0.29.2","clickhouse_chart":"0.3.13","dagger":"0.21.12","chainsaw":"0.2.15","go":"1.26.8"},
+ "environment":{"kubernetes":"1.32.8","kind_action":"v1.14.0","kind_node_image":"kindest/node:v1.32.8@sha256:abd489f042d2b644e2d033f5c2d900bc707798d075e8186cb65e3f1367a9d5a1","cilium":"1.17.16","flux":"2.8.0","kyverno":"1.19.2","kyverno_chart":"3.9.2","strimzi":"0.45.2","kafka":"3.9.2","cnpg_chart":"0.29.2","clickhouse_chart":"0.3.13","dagger":"0.21.12","chainsaw":"0.2.15","go":"1.26.12"},
  "image_digests":images,
  "load":{"baseline":len(ids(os.environ["BASELINE_IDS"])),"meter":len(ids(os.environ["METER_IDS"])),"outage":len(ids(os.environ["OUTAGE_IDS"])),"total":len(ids(os.environ["ALL_EVENT_IDS_FILE"])),"concurrency":8},
  "event_ids":{"baseline":ids(os.environ["BASELINE_IDS"]),"meter":ids(os.environ["METER_IDS"]),"outage":ids(os.environ["OUTAGE_IDS"])},
@@ -299,8 +330,10 @@ export ALL_EVENT_IDS_FILE ALL_EVENT_EVENTS_FILE
 post_events baseline 5 "$BASELINE_IDS"
 METER_FROM="$(date -u -d '2 minutes ago' +%Y-%m-%dT%H:%M:%SZ)"
 METER_TO="$(date -u -d '2 minutes' +%Y-%m-%dT%H:%M:%SZ)"
-post_meter_events "$METER_IDS" "$GENUS_E2E_ARTIFACT_DIR/meter-events.jsonl"
+post_meter_events "$GENUS_E2E_ARTIFACT_DIR/meter-baseline-ids.txt" "$GENUS_E2E_ARTIFACT_DIR/meter-baseline-events.jsonl"
 METER_ACCEPTED="$(timestamp)"
+cat "$GENUS_E2E_ARTIFACT_DIR/meter-baseline-ids.txt" >"$METER_IDS"
+cat "$GENUS_E2E_ARTIFACT_DIR/baseline-events.jsonl" "$GENUS_E2E_ARTIFACT_DIR/meter-baseline-events.jsonl" >"$GENUS_E2E_ARTIFACT_DIR/meter-events.jsonl"
 cat "$BASELINE_IDS" "$METER_IDS" >"$ALL_EVENT_IDS_FILE"
 cat "$GENUS_E2E_ARTIFACT_DIR/baseline-events.jsonl" "$GENUS_E2E_ARTIFACT_DIR/meter-events.jsonl" >"$ALL_EVENT_EVENTS_FILE"
 export METER_FROM METER_TO METER_ACCEPTED
@@ -323,19 +356,19 @@ ARCHIVE_RESTARTS_BEFORE="$(kubectl get pod "$ARCHIVE_POD" -n "$NS_WELKIN" -o jso
 kubectl get pod "$ARCHIVE_POD" -n "$NS_WELKIN" -o json >"$GENUS_E2E_ARTIFACT_DIR/archive-before-outage-pod.json"
 
 stop_pid "$S3_PID"; S3_PID=0
-OUTAGE_STARTED="$(timestamp)"
+OUTAGE_STARTED="$(timestamp)"; export OUTAGE_STARTED
 OUTAGE_ACTIVE=1
 kubectl scale deploy/s3mock -n "$NS_WELKIN" --current-replicas="$S3_REPLICAS" --replicas=0 >/dev/null
 wait_until 30 s3_down || fail "S3Mock outage not established"
-OUTAGE_CONFIRMED="$(timestamp)"
+OUTAGE_CONFIRMED="$(timestamp)"; export OUTAGE_CONFIRMED
 [[ "$(kubectl get deploy/s3mock -n "$NS_WELKIN" -o jsonpath='{.spec.replicas}')" == 0 ]] || fail "S3Mock replicas not zero"
 
 post_events outage "$EVENT_COUNT" "$OUTAGE_IDS"
 post_outage_meter_event "$GENUS_E2E_ARTIFACT_DIR/meter-outage-ids.txt" "$GENUS_E2E_ARTIFACT_DIR/meter-outage-events.jsonl"
 cat "$GENUS_E2E_ARTIFACT_DIR/meter-outage-ids.txt" >>"$METER_IDS"
 cat "$GENUS_E2E_ARTIFACT_DIR/meter-outage-events.jsonl" >>"$GENUS_E2E_ARTIFACT_DIR/meter-events.jsonl"
-METER_OUTAGE_ACCEPTED="$(timestamp)"
-OUTAGE_ACCEPTED="$(timestamp)"
+METER_OUTAGE_ACCEPTED="$(timestamp)"; export METER_OUTAGE_ACCEPTED
+OUTAGE_ACCEPTED="$(timestamp)"; export OUTAGE_ACCEPTED
 METER_TO="$(date -u -d '2 minutes' +%Y-%m-%dT%H:%M:%SZ)"
 METER_EXPECTED_SUM=7.0
 export METER_TO METER_EXPECTED_SUM METER_OUTAGE_ACCEPTED
@@ -364,10 +397,10 @@ s3_down || fail "S3Mock unexpectedly recovered during stress"
 pass "80 stress events and one meter event processed while Archive backpressured"
 
 restore_s3 || fail "S3Mock recovery failed"
-STORAGE_RECOVERED="$(timestamp)"
+STORAGE_RECOVERED="$(timestamp)"; export STORAGE_RECOVERED
 start_s3 || fail "S3Mock Service unavailable after recovery"
 wait_until 240 archive_has_all_events || fail "not all 88 events archived"
-ARCHIVED="$(timestamp)"
+ARCHIVED="$(timestamp)"; export ARCHIVED
 caught_up() { [[ "$(kafka_archive_group_lag)" == 0 ]]; }
 wait_until 180 caught_up || fail "Archive did not drain after recovery"
 LAG_AFTER="$(kafka_archive_group_lag)" || fail "cannot read final lag"

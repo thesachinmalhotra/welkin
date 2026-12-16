@@ -39,6 +39,7 @@ printf '{"auths":{}}\n' > "$DOCKER_CONFIG/config.json"
 
 git diff --check
 actionlint .github/workflows/*.yaml
+bash genus-e2e/static-contract.sh
 while IFS= read -r script; do bash -n "$script" || fail "shell syntax failed: $script"; done \
   < <(find genus-e2e -type f -name '*.sh' -print | sort)
 
@@ -162,9 +163,6 @@ fi
 if grep -R -E -i 'minio|s3mock|bitnamilegacy|bitnami/' "$ARTIFACT_DIR"; then
   fail "test-only object storage fixture or legacy Bitnami dependency leaked into release artifact"
 fi
-
-printf '== Native network and dependency contract ==\n'
-bash genus-e2e/static-contract.sh
 
 printf '== Deterministic Timoni OCI artifact build ==\n'
 timoni artifact build -f "$ARTIFACT_DIR" -t preflight -o "$TMP/one.oci.tar"

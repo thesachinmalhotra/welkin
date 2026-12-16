@@ -123,14 +123,24 @@ kafka_has_all_events() {
     >"$GENUS_E2E_ARTIFACT_DIR/kafka-topic.jsonl" 2>"$GENUS_E2E_ARTIFACT_DIR/kafka-topic.stderr" || return 1
   python3 - "$ALL_EVENT_EVENTS_FILE" "$GENUS_E2E_ARTIFACT_DIR/kafka-topic.jsonl" <<'PY'
 import datetime,json,os,sys
-expected={event["id"]:event for event in map(json.loads,open(sys.argv[1])) if event.get("id")}
+expected={}
+for line in open(sys.argv[1]):
+    if not line.strip(): continue
+    event=json.loads(line)
+    if not isinstance(event,dict) or not isinstance(event.get("id"),str): raise SystemExit("expected event file contains a record without a string ID")
+    if event["id"] in expected: raise SystemExit(f"expected event file contains duplicate ID: {event['id']}")
+    expected[event["id"]]=event
 found={}; all_ids=set()
 for line in open(sys.argv[2]):
+    if not line.strip(): continue
     try: obj=json.loads(line)
-    except json.JSONDecodeError: continue
-    if isinstance(obj,dict) and isinstance(obj.get("id"),str):
-        all_ids.add(obj["id"])
-        if obj["id"] in expected: found[obj["id"]]=obj
+    except json.JSONDecodeError as error: raise SystemExit(f"Kafka emitted malformed JSON: {error}") from error
+    if not isinstance(obj,dict) or not isinstance(obj.get("id"),str):
+        raise SystemExit("Kafka emitted a record without a string event ID")
+    event_id=obj["id"]
+    if event_id in all_ids: raise SystemExit(f"Kafka contains duplicate event ID: {event_id}")
+    all_ids.add(event_id)
+    if event_id in expected: found[event_id]=obj
 missing=set(expected)-set(found)
 if missing: raise SystemExit(f"Kafka missing event IDs: {sorted(missing)}")
 if os.getenv("INVALID_EVENT_ID") in all_ids: raise SystemExit("invalid event unexpectedly reached Kafka")
@@ -159,10 +169,17 @@ kafka-consumer-groups.sh --bootstrap-server welkin-kafka-kafka-bootstrap.welkin-
 ')" || return 1
   printf '%s\n' "$output" | awk -v topic="$TOPIC" '
     $2 == topic && $3 ~ /^[0-9]+$/ {
-      current = ($4 ~ /^[0-9]+$/ ? $4 : 0)
-      end = ($5 ~ /^[0-9]+$/ ? $5 : current)
-      lag = ($6 ~ /^[0-9]+$/ ? $6 : end - current)
-      if (lag < 0) lag = 0
+      if ($4 !~ /^[0-9]+$/ || $5 !~ /^[0-9]+$/ || $6 !~ /^[0-9]+$/) {
+        print "invalid consumer offset row: " $0 > "/dev/stderr"
+        exit 2
+      }
+      current = $4
+      end = $5
+      lag = $6
+      if (lag < 0 || end < current || lag != end - current) {
+        print "inconsistent consumer lag row: " $0 > "/dev/stderr"
+        exit 2
+      }
       printf "%s\t%s\t%s\t%s\n", $3, current, end, lag
       total += lag
       partitions++
@@ -210,9 +227,12 @@ expected_source_namespace,expected_source_pod=sys.argv[5:7]
 for path,expected_ips,port in ((sys.argv[1],set(sys.argv[3].split(',')),9090),(sys.argv[2],set(sys.argv[4].split(',')),9093)):
     matched_ips=set()
     for line in open(path):
+        if not line.strip(): continue
         try: item=json.loads(line)
-        except json.JSONDecodeError: continue
-        flow=item.get("flow",item)
+        except json.JSONDecodeError as error: raise SystemExit(f"{path}: malformed Hubble JSON: {error}") from error
+        if not isinstance(item,dict) or not isinstance(item.get("flow"),dict):
+            raise SystemExit(f"{path}: Hubble response did not contain a flow object")
+        flow=item["flow"]
         source=flow.get("source",{})
         if source.get("namespace") != expected_source_namespace or source.get("pod_name") != expected_source_pod: continue
         ip=flow.get("IP",{})
@@ -238,10 +258,22 @@ openmeter_has_all_events() {
   curl -fsS --max-time 15 -H "Authorization: Bearer $OPENMETER_TOKEN" 'http://127.0.0.1:18888/api/v1/events?limit=500' >"$GENUS_E2E_ARTIFACT_DIR/openmeter-events.json" || return 1
   python3 - "$ALL_EVENT_EVENTS_FILE" "$GENUS_E2E_ARTIFACT_DIR/openmeter-events.json" <<'PY'
 import datetime,json,os,sys
-expected={event["id"]:event for event in map(json.loads,open(sys.argv[1])) if event.get("id")}
+expected={}
+for line in open(sys.argv[1]):
+    if not line.strip(): continue
+    event=json.loads(line)
+    if not isinstance(event,dict) or not isinstance(event.get("id"),str): raise SystemExit("expected event file contains a record without a string ID")
+    if event["id"] in expected: raise SystemExit(f"expected event file contains duplicate ID: {event['id']}")
+    expected[event["id"]]=event
 payload=json.load(open(sys.argv[2]))
 if not isinstance(payload,list): raise SystemExit("OpenMeter response is not an array")
-found={x.get("event",{}).get("id"):x.get("event",{}) for x in payload if isinstance(x,dict)}
+found={}
+for item in payload:
+    if not isinstance(item,dict) or not isinstance(item.get("event"),dict) or not isinstance(item["event"].get("id"),str):
+        raise SystemExit("OpenMeter returned an event without a string ID")
+    event_id=item["event"]["id"]
+    if event_id in found: raise SystemExit(f"OpenMeter contains duplicate event ID: {event_id}")
+    found[event_id]=item["event"]
 missing=set(expected)-set(found)
 if missing: raise SystemExit(f"OpenMeter missing event IDs: {sorted(missing)}")
 if os.getenv("INVALID_EVENT_ID") in found: raise SystemExit("invalid event unexpectedly reached OpenMeter")

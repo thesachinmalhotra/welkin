@@ -59,6 +59,45 @@ jobs:
       - name: Install Cosign
         uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
 
+      - name: Set up Go for Genus offline validation
+        if: github.ref == 'refs/heads/genus'
+        uses: actions/setup-go@7a3fe6cf4cb3a834922a1244abfce67bcef6a0c5 # v6.2.0
+        with:
+          go-version: 1.26.12
+          cache-dependency-path: |
+            genus-e2e/dagger/go.mod
+            genus-e2e/dagger/go.sum
+
+      - name: Install Genus offline validation tools
+        if: github.ref == 'refs/heads/genus'
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends shellcheck
+          export GOBIN="$RUNNER_TEMP/genus-bin"
+          mkdir -p "$GOBIN"
+          go install github.com/kyverno/chainsaw@v0.2.15
+          echo "$GOBIN" >> "$GITHUB_PATH"
+          curl -fsSL -o /tmp/kyverno-cli.tgz https://github.com/kyverno/kyverno/releases/download/v1.19.2/kyverno-cli_v1.19.2_linux_x86_64.tar.gz
+          echo "357eaf1df8bc24ddd5a73979fadeaae6a032e8710f11af264229756e4956bf4a  /tmp/kyverno-cli.tgz" | sha256sum -c -
+          tar -xzf /tmp/kyverno-cli.tgz -C /tmp kyverno
+          sudo install -m 0755 /tmp/kyverno /usr/local/bin/kyverno
+
+      - name: Validate Genus harness before creating a cluster
+        if: github.ref == 'refs/heads/genus'
+        run: |
+          set -euo pipefail
+          go -C genus-e2e/dagger mod tidy -diff
+          go -C genus-e2e/dagger test ./...
+          bash genus-e2e/scripts/test-wait-for-flux-kustomization.sh
+          kyverno test genus-e2e/kyverno --warnings-as-errors --require-tests
+          bash genus-e2e/scripts/check-kyverno-crb.sh
+          shellcheck -x genus-e2e/run.sh genus-e2e/probes.sh genus-e2e/preflight.sh genus-e2e/static-contract.sh genus-e2e/scripts/*.sh
+          chainsaw lint configuration -f genus-e2e/chainsaw/config.yaml
+          while IFS= read -r test_file; do
+            chainsaw lint test -f "$test_file"
+          done < <(find genus-e2e/chainsaw genus-e2e/platform-smoke -name chainsaw-test.yaml -type f | sort)
+
       - name: Build and verify release payload
         run: bash genus-e2e/preflight.sh --artifact-dir /tmp/welkin-artifact
 
@@ -151,13 +190,10 @@ jobs:
 
       - uses: actions/setup-go@7a3fe6cf4cb3a834922a1244abfce67bcef6a0c5 # v6.2.0
         with:
-          go-version: 1.26.8
+          go-version: 1.26.12
           cache-dependency-path: |
             genus-e2e/dagger/go.mod
             genus-e2e/dagger/go.sum
-
-      - name: Verify Dagger SDK module graph
-        run: go -C genus-e2e/dagger mod tidy -diff
 
       - name: Run Genus E2E through Dagger and Chainsaw
         uses: dagger/dagger-for-github@27b130bf0f79a7f6fbbbe0fbca6760dc9bb40a77 # v8.4.1

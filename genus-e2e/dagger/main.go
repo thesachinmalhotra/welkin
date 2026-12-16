@@ -146,12 +146,9 @@ func run(ctx context.Context) error {
 		testDir = "/workspace/genus-e2e/chainsaw"
 	}
 	container := client.Container().
-		From("golang:1.26.8-bookworm@sha256:abe4f87f354c4f6d7ee3fb11b241c6b6c24a32ca50a2ebcc30493a2168e14048").
-		WithDirectory("/workspace", workspace).
-		WithWorkdir("/workspace").
-		WithExec([]string{"bash", "-euc", "apt-get update && apt-get install -y --no-install-recommends bash ca-certificates curl jq openssl python3 python3-pip python3-venv shellcheck tar gzip && rm -rf /var/lib/apt/lists/*"}).
+		From("golang:1.26.12-bookworm@sha256:3b99e9aac875be108f84977411858dff8155b1ee26f154a4c025139f7b3353ff").
+		WithExec([]string{"bash", "-euc", "apt-get update && apt-get install -y --no-install-recommends bash ca-certificates curl jq openssl python3 python3-pip python3-venv tar gzip && rm -rf /var/lib/apt/lists/*"}).
 		WithExec([]string{"go", "install", "github.com/kyverno/chainsaw@v0.2.15"}).
-		WithExec([]string{"go", "install", "github.com/rhysd/actionlint/cmd/actionlint@v1.7.12"}).
 		WithExec([]string{"bash", "-euc", `
 set -euo pipefail
 KUBECTL_VERSION=v1.32.8
@@ -167,13 +164,12 @@ curl -fsSL -o /tmp/flux.tgz https://github.com/fluxcd/flux2/releases/download/v2
 echo "5339d6a6f85be36238480308458c86fc9a839821a80c7a55f1baf12151b47fd6  /tmp/flux.tgz" | sha256sum -c -
 tar -xzf /tmp/flux.tgz -C /tmp flux
 install -m 0755 /tmp/flux /usr/local/bin/flux
-curl -fsSL -o /tmp/kyverno-cli.tgz https://github.com/kyverno/kyverno/releases/download/v1.19.2/kyverno-cli_v1.19.2_linux_x86_64.tar.gz
-echo "357eaf1df8bc24ddd5a73979fadeaae6a032e8710f11af264229756e4956bf4a  /tmp/kyverno-cli.tgz" | sha256sum -c -
-tar -xzf /tmp/kyverno-cli.tgz -C /tmp kyverno
-install -m 0755 /tmp/kyverno /usr/local/bin/kyverno
 python3 -m venv /opt/genus-venv
-/opt/genus-venv/bin/pip install --disable-pip-version-check --no-cache-dir -r /workspace/genus-e2e/requirements.txt
 `}).
+		WithFile("/tmp/genus-requirements.txt", workspace.File("genus-e2e/requirements.txt")).
+		WithExec([]string{"/opt/genus-venv/bin/pip", "install", "--disable-pip-version-check", "--no-cache-dir", "-r", "/tmp/genus-requirements.txt"}).
+		WithDirectory("/workspace", workspace).
+		WithWorkdir("/workspace").
 		WithEnvVariable("PATH", "/go/bin:/usr/local/go/bin:/opt/genus-venv/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin").
 		WithServiceBinding("kubernetes", api).
 		WithMountedSecret("/run/secrets/kubeconfig", config).
@@ -205,9 +201,6 @@ data={
   "kind":os.environ["KIND_VERSION"],
   "go":version("go","version"),
   "chainsaw":version("chainsaw","version"),
-  "kyverno":version("kyverno","version"),
-	  "actionlint":version("actionlint","-version"),
-	  "shellcheck":version("shellcheck","--version"),
   "kubectl":version("kubectl","version","--client","--output=yaml"),
   "helm":version("helm","version","--short"),
   "flux":version("flux","version","--client"),
@@ -217,22 +210,11 @@ data={
 }
 json.dump(data,open("/tmp/tool-versions.json","w"),indent=2,sort_keys=True)
 PY
-	(cd /workspace/genus-e2e/dagger && go test ./...)
-	kubectl cluster-info
-    bash /workspace/genus-e2e/static-contract.sh
-    bash /workspace/genus-e2e/scripts/test-wait-for-flux-kustomization.sh
-chainsaw lint configuration -f /workspace/genus-e2e/chainsaw/config.yaml
-kyverno test /workspace/genus-e2e/kyverno --warnings-as-errors --require-tests
-bash /workspace/genus-e2e/scripts/check-kyverno-crb.sh
-actionlint /workspace/.github/workflows/*.yaml
-shellcheck -x /workspace/genus-e2e/run.sh /workspace/genus-e2e/probes.sh /workspace/genus-e2e/preflight.sh /workspace/genus-e2e/static-contract.sh /workspace/genus-e2e/scripts/*.sh
-while IFS= read -r test_file; do
-  chainsaw lint test -f "$test_file"
-done < <(find /workspace/genus-e2e/chainsaw /workspace/genus-e2e/platform-smoke -name chainsaw-test.yaml -type f | sort)
+		kubectl cluster-info
 `}, dagger.ContainerWithExecOpts{Expect: dagger.ReturnTypeAny})
 	preflightOutput, err := preflight.CombinedOutput(ctx)
 	if err != nil {
-		return fmt.Errorf("read Dagger/Chainsaw preflight output: %w", err)
+		return fmt.Errorf("read Dagger runtime preflight output: %w", err)
 	}
 	if err := os.WriteFile(filepath.Join(reportDir, "preflight.log"), []byte(preflightOutput), 0o644); err != nil {
 		return fmt.Errorf("write preflight log: %w", err)
@@ -254,7 +236,7 @@ done < <(find /workspace/genus-e2e/chainsaw /workspace/genus-e2e/platform-smoke 
 		if err := exportDiagnostics(ctx, preflight, reportDir); err != nil {
 			fmt.Fprintf(os.Stderr, "warning: export preflight diagnostics: %v\n", err)
 		}
-		return fmt.Errorf("Dagger/Chainsaw preflight failed with exit code %d", preflightExit)
+		return fmt.Errorf("Dagger runtime preflight failed with exit code %d", preflightExit)
 	}
 	if !versionsExist {
 		return fmt.Errorf("Dagger preflight passed without required tool-versions.json evidence")
