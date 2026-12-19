@@ -1,10 +1,8 @@
 clickhouse:
-  users:
-    - name: welkin
-      hostIP: "0.0.0.0/0"
-      password_secret_name: welkin-clickhouse-auth
-      grants:
-        - "GRANT ALL ON openmeter.*"
+  defaultUser:
+    password_secret_name: welkin-clickhouse-admin-auth
+    allowExternalAccess: true
+  users: []
   clusterSecret:
     enabled: true
     secure: true
@@ -44,9 +42,6 @@ clickhouse:
         secretKeyRef:
           name: welkin-clickhouse-tls
           key: tls.key
-  initScripts:
-    enabled: true
-    configMapName: clickhouse-init
   resources:
     requests:
       cpu: 250m

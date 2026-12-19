@@ -124,6 +124,7 @@ helm repo add cnpg https://cloudnative-pg.github.io/charts --force-update >/dev/
 helm template clickhouse altinity/clickhouse --version 0.3.13 \
   --kube-version "$KUBERNETES_VERSION" --namespace openmeter-system \
   -f genus-e2e/fixtures/clickhouse-values.yaml > "$TMP/clickhouse-chart.yaml"
+bash genus-e2e/check-clickhouse-access-control.sh "$TMP/clickhouse-chart.yaml"
 helm template cnpg cnpg/cloudnative-pg --version 0.29.2 \
   --kube-version "$KUBERNETES_VERSION" --namespace cnpg-system > "$TMP/cnpg-chart.yaml"
 

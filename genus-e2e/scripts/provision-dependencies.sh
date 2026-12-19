@@ -46,6 +46,7 @@ kubectl -n openmeter-system logs job/genus-e2e-postgres-query | tee "$GENUS_E2E_
 kubectl -n openmeter-system delete job genus-e2e-postgres-query --wait=false
 
 clickhouse_password="$(openssl rand -hex 32)"
+clickhouse_admin_password="$(openssl rand -hex 32)"
 openssl req -x509 -nodes -newkey rsa:2048 -sha256 -days 2 \
   -keyout /tmp/clickhouse-tls.key -out /tmp/clickhouse-tls.crt \
   -subj "/CN=clickhouse-service.openmeter-system.svc.cluster.local" \
@@ -56,9 +57,10 @@ kubectl -n openmeter-system create secret tls welkin-clickhouse-tls \
   --cert=/tmp/clickhouse-tls.crt --key=/tmp/clickhouse-tls.key --dry-run=client -o yaml | kubectl apply -f -
 kubectl -n openmeter-system create secret generic welkin-clickhouse-auth \
   --from-literal=password="$clickhouse_password" --dry-run=client -o yaml | kubectl apply -f -
+kubectl -n openmeter-system create secret generic welkin-clickhouse-admin-auth \
+  --from-literal=password="$clickhouse_admin_password" --dry-run=client -o yaml | kubectl apply -f -
 rm -f /tmp/clickhouse-tls.key
 rm -f /tmp/clickhouse-tls.crt
-kubectl apply -f genus-e2e/fixtures/clickhouse-init.yaml
 kubectl -n flux-system create configmap clickhouse-values \
   --from-file=values.yaml=genus-e2e/fixtures/clickhouse-values.yaml \
   --dry-run=client -o yaml | kubectl apply -f -
@@ -109,7 +111,7 @@ kubectl apply -f - <<EOF
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: genus-e2e-clickhouse-tls
+  name: genus-e2e-clickhouse-bootstrap
   namespace: openmeter-system
 spec:
   backoffLimit: 0
@@ -123,17 +125,37 @@ spec:
       containers:
         - name: clickhouse-client
           image: $clickhouse_image
-          command: ["/bin/sh", "-c"]
+          command: ["/bin/sh", "-ec"]
           args:
-            - >-
-              clickhouse-client
-              --config-file=/tmp/clickhouse-client-config.xml
-              --host=clickhouse-service.openmeter-system.svc.cluster.local
-              --port=9440 --secure --user=welkin
-              --password="\$CLICKHOUSE_PASSWORD"
-              --query="SELECT 1"
+            - |
+              client() {
+                clickhouse-client --config-file=/tmp/clickhouse-client-config.xml \
+                  --host=clickhouse-service.openmeter-system.svc.cluster.local \
+                  --port=9440 --secure "$@"
+              }
+              client --user=default --password="\$CLICKHOUSE_ADMIN_PASSWORD" \
+                --query="CREATE DATABASE IF NOT EXISTS openmeter"
+              client --user=default --password="\$CLICKHOUSE_ADMIN_PASSWORD" \
+                --query="CREATE USER IF NOT EXISTS welkin IDENTIFIED WITH sha256_password BY '\$CLICKHOUSE_APP_PASSWORD'"
+              client --user=default --password="\$CLICKHOUSE_ADMIN_PASSWORD" \
+                --query="ALTER USER welkin IDENTIFIED WITH sha256_password BY '\$CLICKHOUSE_APP_PASSWORD'"
+              client --user=default --password="\$CLICKHOUSE_ADMIN_PASSWORD" \
+                --query="GRANT ALL ON openmeter.* TO welkin"
+              client --user=welkin --password="\$CLICKHOUSE_APP_PASSWORD" \
+                --query="CREATE TABLE openmeter.__genus_e2e_privilege_probe (id UInt8) ENGINE=Memory"
+              client --user=welkin --password="\$CLICKHOUSE_APP_PASSWORD" \
+                --query="INSERT INTO openmeter.__genus_e2e_privilege_probe VALUES (1)"
+              client --user=welkin --password="\$CLICKHOUSE_APP_PASSWORD" \
+                --query="SELECT count() FROM openmeter.__genus_e2e_privilege_probe"
+              client --user=welkin --password="\$CLICKHOUSE_APP_PASSWORD" \
+                --query="DROP TABLE openmeter.__genus_e2e_privilege_probe"
           env:
-            - name: CLICKHOUSE_PASSWORD
+            - name: CLICKHOUSE_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: welkin-clickhouse-admin-auth
+                  key: password
+            - name: CLICKHOUSE_APP_PASSWORD
               valueFrom:
                 secretKeyRef:
                   name: welkin-clickhouse-auth
@@ -154,9 +176,9 @@ spec:
           secret:
             secretName: welkin-clickhouse-tls
 EOF
-kubectl -n openmeter-system wait --for=condition=Complete job/genus-e2e-clickhouse-tls --timeout=180s
-kubectl -n openmeter-system logs job/genus-e2e-clickhouse-tls | tee "$GENUS_E2E_ARTIFACT_DIR/clickhouse-tls-query.log" | grep -qx '1'
-kubectl -n openmeter-system delete job genus-e2e-clickhouse-tls --wait=false
+kubectl -n openmeter-system wait --for=condition=Complete job/genus-e2e-clickhouse-bootstrap --timeout=180s
+kubectl -n openmeter-system logs job/genus-e2e-clickhouse-bootstrap | tee "$GENUS_E2E_ARTIFACT_DIR/clickhouse-privilege-query.log" | grep -qx '1'
+kubectl -n openmeter-system delete job genus-e2e-clickhouse-bootstrap --wait=false
 
 kubectl -n welkin-system create secret generic welkin-openmeter-token \
   --from-literal=OPENMETER_API_KEY="$(openssl rand -hex 32)" --dry-run=client -o yaml | kubectl apply -f -
