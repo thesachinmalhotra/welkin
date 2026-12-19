@@ -125,8 +125,8 @@ helm template clickhouse altinity/clickhouse --version 0.3.13 \
   --kube-version "$KUBERNETES_VERSION" --namespace openmeter-system \
   -f genus-e2e/fixtures/clickhouse-values.yaml > "$TMP/clickhouse-chart.yaml"
 bash genus-e2e/check-clickhouse-access-control.sh "$TMP/clickhouse-chart.yaml"
-has 'name: clickhouse-service' "$TMP/clickhouse-chart.yaml"
-has 'generateName: clickhouse-{chi}' "$TMP/clickhouse-chart.yaml"
+has 'serviceTemplate: clickhouse-service' "$TMP/clickhouse-chart.yaml"
+has '- name: "clickhouse-service"' "$TMP/clickhouse-chart.yaml"
 has 'name: tcp-secure' "$TMP/clickhouse-chart.yaml"
 has 'port: 9440' "$TMP/clickhouse-chart.yaml"
 has 'targetPort: 9440' "$TMP/clickhouse-chart.yaml"
