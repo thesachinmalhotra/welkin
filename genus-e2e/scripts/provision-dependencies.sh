@@ -49,8 +49,8 @@ clickhouse_password="$(openssl rand -hex 32)"
 clickhouse_admin_password="$(openssl rand -hex 32)"
 openssl req -x509 -nodes -newkey rsa:2048 -sha256 -days 2 \
   -keyout /tmp/clickhouse-tls.key -out /tmp/clickhouse-tls.crt \
-  -subj "/CN=clickhouse-service.openmeter-system.svc.cluster.local" \
-  -addext "subjectAltName=DNS:clickhouse-service.openmeter-system.svc.cluster.local,DNS:clickhouse-service.openmeter-system.svc" \
+  -subj "/CN=clickhouse-clickhouse.openmeter-system.svc.cluster.local" \
+  -addext "subjectAltName=DNS:clickhouse-clickhouse.openmeter-system.svc.cluster.local,DNS:clickhouse-clickhouse.openmeter-system.svc" \
   -addext "basicConstraints=critical,CA:TRUE" \
   -addext "keyUsage=critical,digitalSignature,keyEncipherment,keyCertSign"
 kubectl -n openmeter-system create secret tls welkin-clickhouse-tls \
@@ -81,6 +81,15 @@ clickhouse_pod="$(kubectl get pods -n openmeter-system \
   exit 1
 }
 kubectl -n openmeter-system wait --for=condition=Ready "pod/$clickhouse_pod" --timeout=600s
+# Validate the operator-generated service contract before creating a client Job.
+clickhouse_service_port="$(kubectl -n openmeter-system get service clickhouse-clickhouse -o jsonpath='{.spec.ports[?(@.port==9440)].port}')"
+[[ "$clickhouse_service_port" == 9440 ]] || {
+  echo "ClickHouse service clickhouse-clickhouse does not expose TLS port 9440" >&2
+  kubectl -n openmeter-system get service clickhouse-clickhouse -o yaml >&2
+  exit 1
+}
+kubectl -n openmeter-system wait \
+  --for=jsonpath='{.subsets[0].addresses[0].ip}' endpoints/clickhouse-clickhouse --timeout=60s
 clickhouse_image_ref="$(kubectl get pod "$clickhouse_pod" -n openmeter-system -o jsonpath='{.spec.containers[0].image}')"
 clickhouse_image_id="$(kubectl get pod "$clickhouse_pod" -n openmeter-system -o jsonpath='{.status.containerStatuses[0].imageID}')"
 clickhouse_image_digest="${clickhouse_image_id##*@}"
@@ -130,7 +139,7 @@ spec:
             - |
               client() {
                 clickhouse-client --config-file=/tmp/clickhouse-client-config.xml \
-                  --host=clickhouse-service.openmeter-system.svc.cluster.local \
+                  --host=clickhouse-clickhouse.openmeter-system.svc.cluster.local \
                   --port=9440 --secure "$@"
               }
               client --user=default --password="\$CLICKHOUSE_ADMIN_PASSWORD" \

@@ -82,14 +82,15 @@ s3_down() {
 }
 restore_s3() {
   [[ "$OUTAGE_ACTIVE" == 1 ]] || return 0
-  kubectl scale deploy/s3mock -n "$NS_WELKIN" --current-replicas=0 --replicas="$S3_REPLICAS" >/dev/null
+  # Recovery must also work if the outage scale command failed part-way through.
+  kubectl scale deploy/s3mock -n "$NS_WELKIN" --replicas="$S3_REPLICAS" >/dev/null
   wait_until 90 s3_up || return 1
   OUTAGE_ACTIVE=0
 }
 cleanup() {
   local status=$?
   trap - EXIT
-  if [[ "$status" -ne 0 && -n "${OUTAGE_STARTED:-}" ]]; then
+  if [[ "$status" -ne 0 && ("${OUTAGE_ACTIVE:-0}" == 1 || -n "${OUTAGE_STARTED:-}") ]]; then
     kubectl -n "$NS_WELKIN" get deployment s3mock -o json >"$GENUS_E2E_ARTIFACT_DIR/s3mock-failure.json" 2>&1 || true
     kubectl -n "$NS_WELKIN" get endpointslices -l kubernetes.io/service-name=s3mock -o json >"$GENUS_E2E_ARTIFACT_DIR/s3mock-endpoints-failure.json" 2>&1 || true
     kubectl -n "$NS_WELKIN" get pods -l app.kubernetes.io/name=welkin-archive -o json >"$GENUS_E2E_ARTIFACT_DIR/archive-failure-pods.json" 2>&1 || true
@@ -366,10 +367,14 @@ METER_BASELINE_OBSERVED="$(python3 -c 'import json,sys; p=json.load(open(sys.arg
 cp "$GENUS_E2E_ARTIFACT_DIR/meter-query.json" "$GENUS_E2E_ARTIFACT_DIR/meter-query-baseline.json"
 export METER_BASELINE_OBSERVED
 pass "configured OpenMeter SUM meter aggregated two events to $METER_BASELINE_OBSERVED"
-wait_until 120 archive_has_all_events || fail "baseline events missing from Parquet"
+# Redpanda input commits only after downstream outputs acknowledge delivery.
+# Inspect Parquet after the group catches up, not while an S3 retry can replay.
+archive_caught_up() { [[ "$(kafka_archive_group_lag)" == 0 ]]; }
+wait_until 180 archive_caught_up || fail "Archive did not commit the baseline events after durable delivery"
 BASELINE_LAG="$(kafka_archive_group_lag)" || fail "cannot read baseline consumer lag"
 cp "$GENUS_E2E_ARTIFACT_DIR/kafka-archive-lag.tsv" "$GENUS_E2E_ARTIFACT_DIR/kafka-lag-baseline.tsv"
 [[ "$BASELINE_LAG" == 0 ]] || fail "Archive not caught up before outage: $BASELINE_LAG"
+wait_until 120 archive_has_all_events || fail "baseline events missing from Parquet after Archive committed them"
 pass "baseline events reached all three planes"
 ARCHIVE_POD="$(kubectl get pods -n "$NS_WELKIN" -l app.kubernetes.io/name=welkin-archive -o jsonpath='{.items[0].metadata.name}')"
 test -n "$ARCHIVE_POD" || fail "Archive pod not found"
@@ -377,10 +382,10 @@ ARCHIVE_RESTARTS_BEFORE="$(kubectl get pod "$ARCHIVE_POD" -n "$NS_WELKIN" -o jso
 kubectl get pod "$ARCHIVE_POD" -n "$NS_WELKIN" -o json >"$GENUS_E2E_ARTIFACT_DIR/archive-before-outage-pod.json"
 
 stop_pid "$S3_PID"; S3_PID=0
-OUTAGE_STARTED="$(timestamp)"; export OUTAGE_STARTED
 OUTAGE_ACTIVE=1
 kubectl scale deploy/s3mock -n "$NS_WELKIN" --current-replicas="$S3_REPLICAS" --replicas=0 >/dev/null
 wait_until 30 s3_down || fail "S3Mock outage not established"
+OUTAGE_STARTED="$(timestamp)"; export OUTAGE_STARTED
 OUTAGE_CONFIRMED="$(timestamp)"; export OUTAGE_CONFIRMED
 [[ "$(kubectl get deploy/s3mock -n "$NS_WELKIN" -o jsonpath='{.spec.replicas}')" == 0 ]] || fail "S3Mock replicas not zero"
 
@@ -407,11 +412,13 @@ METER_OUTAGE_OBSERVED="$(python3 -c 'import json,sys; p=json.load(open(sys.argv[
 cp "$GENUS_E2E_ARTIFACT_DIR/meter-query.json" "$GENUS_E2E_ARTIFACT_DIR/meter-query-outage.json"
 export METER_OUTAGE_OBSERVED
 pass "Economic meter reached $METER_OUTAGE_OBSERVED while Archive was blocked by storage outage"
-lag_at_least_target() { [[ "$(kafka_archive_group_lag)" -ge "$((EVENT_COUNT + 1))" ]]; }
-wait_until 90 lag_at_least_target || fail "Archive lag did not reach the 81-record outage backlog"
+# Baseline lag was zero; exactly 80 stress events plus one meter event were
+# added, so any smaller backlog means Archive advanced offsets during the outage.
+lag_equals_target() { [[ "$(kafka_archive_group_lag)" == "$((EVENT_COUNT + 1))" ]]; }
+wait_until 90 lag_equals_target || fail "Archive lag did not equal the exact 81-record outage backlog"
 LAG_DURING="$(kafka_archive_group_lag)" || fail "cannot read outage lag"
 cp "$GENUS_E2E_ARTIFACT_DIR/kafka-archive-lag.tsv" "$GENUS_E2E_ARTIFACT_DIR/kafka-lag-outage.tsv"
-[[ "$LAG_DURING" -ge "$((EVENT_COUNT + 1))" ]] || fail "Archive lag below the 81-record outage backlog"
+[[ "$LAG_DURING" == "$((EVENT_COUNT + 1))" ]] || fail "Archive lag was not exactly the 81-record outage backlog: $LAG_DURING"
 kubectl get pod "$ARCHIVE_POD" -n "$NS_WELKIN" -o json >"$GENUS_E2E_ARTIFACT_DIR/archive-outage-pod.json"
 ARCHIVE_RESTARTS_DURING="$(kubectl get pod "$ARCHIVE_POD" -n "$NS_WELKIN" -o jsonpath='{.status.containerStatuses[0].restartCount}')"
 ARCHIVE_READY_DURING="$(kubectl get pod "$ARCHIVE_POD" -n "$NS_WELKIN" -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}')"
@@ -423,12 +430,11 @@ s3_down || fail "S3Mock unexpectedly recovered during stress"
 pass "80 stress events and one meter event processed while Archive backpressured"
 
 restore_s3 || fail "S3Mock recovery failed"
-STORAGE_RECOVERED="$(timestamp)"; export STORAGE_RECOVERED
 start_s3 || fail "S3Mock Service unavailable after recovery"
-wait_until 240 archive_has_all_events || fail "not all 88 events archived"
+STORAGE_RECOVERED="$(timestamp)"; export STORAGE_RECOVERED
+wait_until 180 archive_caught_up || fail "Archive did not drain after recovery"
+wait_until 240 archive_has_all_events || fail "not all 88 events were durably archived after consumer catch-up"
 ARCHIVED="$(timestamp)"; export ARCHIVED
-caught_up() { [[ "$(kafka_archive_group_lag)" == 0 ]]; }
-wait_until 180 caught_up || fail "Archive did not drain after recovery"
 LAG_AFTER="$(kafka_archive_group_lag)" || fail "cannot read final lag"
 cp "$GENUS_E2E_ARTIFACT_DIR/kafka-archive-lag.tsv" "$GENUS_E2E_ARTIFACT_DIR/kafka-lag-recovered.tsv"
 [[ "$LAG_AFTER" == 0 ]] || fail "Archive lag after recovery is $LAG_AFTER"

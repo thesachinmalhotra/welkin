@@ -10,5 +10,5 @@ data:
   ARCHIVE_S3_BUCKET: welkin-archive
   ARCHIVE_S3_REGION: us-east-1
   POSTGRES_SECRET_NAME: postgres-app
-  CLICKHOUSE_ADDRESS: clickhouse-service.openmeter-system.svc.cluster.local:9440
+  CLICKHOUSE_ADDRESS: clickhouse-clickhouse.openmeter-system.svc.cluster.local:9440
   CLICKHOUSE_SECRET_NAME: welkin-clickhouse-auth

@@ -5,6 +5,23 @@ kubectl -n welkin-system apply -f genus-e2e/fixtures/kafka-probe-user.yaml
 
 kafka_ca="$(kubectl get secret welkin-kafka-cluster-ca-cert -n welkin-system -o jsonpath='{.data.ca\.crt}' | base64 -d)"
 clickhouse_ca="$(kubectl get secret welkin-clickhouse-tls -n openmeter-system -o jsonpath='{.data.tls\.crt}' | base64 -d)"
+validate_ca_certificate() {
+  local name="$1" certificate="$2"
+  [[ -n "$certificate" ]] || {
+    echo "$name CA certificate is empty or its Secret key is missing" >&2
+    return 1
+  }
+  printf '%s\n' "$certificate" | openssl x509 -noout -checkend 0 >/dev/null 2>&1 || {
+    echo "$name CA certificate is invalid or expired" >&2
+    return 1
+  }
+  printf '%s\n' "$certificate" | openssl x509 -noout -ext basicConstraints 2>/dev/null | grep -q 'CA:TRUE' || {
+    echo "$name certificate is not marked as a CA" >&2
+    return 1
+  }
+}
+validate_ca_certificate Kafka "$kafka_ca"
+validate_ca_certificate ClickHouse "$clickhouse_ca"
 {
   echo 'caRootCertificates:'
   echo '  kafka: |'

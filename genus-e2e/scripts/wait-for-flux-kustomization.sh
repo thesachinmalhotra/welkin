@@ -11,23 +11,26 @@ last_message=""
 
 while (( SECONDS < deadline )); do
   condition="$(kubectl -n flux-system get kustomization "$name" -o json | jq -r '
+    (.metadata.generation // -1 | tostring) as $generation |
+    (.status.observedGeneration // -1 | tostring) as $observed_generation |
     (.status.conditions // []) as $conditions |
     ([$conditions[] | select(.type == "Ready")][0] // {}) as $ready |
     ([$conditions[] | select(.type == "Stalled")][0] // {}) as $stalled |
     [$ready.status // "", $ready.reason // "", $ready.message // "",
-     $stalled.status // "", $stalled.reason // "", $stalled.message // ""] | join("\u001f")
+     $stalled.status // "", $stalled.reason // "", $stalled.message // "",
+     $generation, $observed_generation] | join("\u001f")
   ')"
-  IFS=$'\x1f' read -r status reason message stalled_status stalled_reason stalled_message <<< "$condition"
+  IFS=$'\x1f' read -r status reason message stalled_status stalled_reason stalled_message generation observed_generation <<< "$condition"
   last_status="$status"
   last_reason="$reason"
   last_message="$message"
 
-  if [[ "$stalled_status" == True ]]; then
+  if [[ "$stalled_status" == True && "$observed_generation" == "$generation" ]]; then
     printf 'Flux Kustomization %s is Stalled (%s): %s\n' "$name" "$stalled_reason" "$stalled_message" >&2
     exit 1
   fi
 
-  if [[ "$status" == True ]]; then
+  if [[ "$status" == True && "$observed_generation" == "$generation" ]]; then
     echo "Flux Kustomization $name is Ready"
     exit 0
   fi
