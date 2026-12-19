@@ -37,15 +37,19 @@ Any missing observation, timeout, failed probe, unavailable Hubble evidence, par
 | --- | --- |
 | Kubernetes / Kind node | 1.32.8, node image pinned by digest |
 | Kind GitHub Action | 1.14.0 |
-| Cilium | 1.17.16 |
+| Cilium | 1.19.12 |
 | Flux | 2.8.0 |
 | Dagger | 0.21.12 |
 | Chainsaw | 0.2.15 |
 | actionlint | 1.7.12 |
 | ShellCheck | Debian Bookworm package; observed version recorded in `tool-versions.json` |
-| Go | 1.26.8 |
+| Go | 1.26.12 |
+| CUE | 0.18.1 |
+| Timoni | 0.38.0 |
+| Kyverno CLI / chart | 1.20.0 / 3.10.0 |
 | kubectl | 1.32.8 |
-| Helm | 3.21.4 |
+| Helm | 3.22.2 |
+| OpenMeter / Collector chart | 1.0.0-beta.241 |
 | Strimzi | 0.45.2 |
 | Kafka | 3.9.2 |
 | CloudNativePG chart | 0.29.2 |

@@ -91,8 +91,20 @@ cue export -f platform/welkin.bundle.cue -e economicValues.helmValues --out yaml
 cue export -f platform/welkin.bundle.cue -e archiveValues.helmValues --out yaml > "$TMP/archive-values.yaml"
 cue export -f platform/welkin.bundle.cue -e kyvernoValues.helmValues --out yaml > "$TMP/kyverno-values.yaml"
 
+# Exercise the chart's native custom-CA path with a render-only certificate
+# sentinel. The runtime supplies the real generated certificate through
+# helmValuesFrom; this catches charts that create a ConfigMap but never mount it.
+cat > "$TMP/openmeter-ca-values.yaml" <<'YAML'
+caRootCertificates:
+  welkin-clickhouse: |
+    -----BEGIN CERTIFICATE-----
+    RENDER_ONLY_NOT_A_REAL_CERTIFICATE
+    -----END CERTIFICATE-----
+YAML
+
 helm template openmeter "${OPENMETER_REPO}/${OPENMETER_CHART}" --version "$OPENMETER_VERSION" \
-  --kube-version "$KUBERNETES_VERSION" --namespace openmeter-system -f "$TMP/openmeter-values.yaml" > "$TMP/openmeter-chart.yaml"
+  --kube-version "$KUBERNETES_VERSION" --namespace openmeter-system \
+  -f "$TMP/openmeter-values.yaml" -f "$TMP/openmeter-ca-values.yaml" > "$TMP/openmeter-chart.yaml"
 helm template collector "${COLLECTOR_REPO}/${COLLECTOR_CHART}" --version "$COLLECTOR_VERSION" \
   --kube-version "$KUBERNETES_VERSION" --namespace welkin-system -f "$TMP/collector-values.yaml" > "$TMP/collector-chart.yaml"
 helm template economic "${COLLECTOR_REPO}/${COLLECTOR_CHART}" --version "$COLLECTOR_VERSION" \
@@ -119,6 +131,9 @@ has 'app.kubernetes.io/instance: collector' "$TMP/collector-chart.yaml"
 has 'app.kubernetes.io/instance: economic' "$TMP/economic-chart.yaml"
 has 'app.kubernetes.io/instance: archive' "$TMP/archive-chart.yaml"
 has 'app.kubernetes.io/instance: openmeter' "$TMP/openmeter-chart.yaml"
+has 'name: prepare-ca-bundle' "$TMP/openmeter-chart.yaml"
+has 'mountPath: /etc/ssl/certs/ca-certificates.crt' "$TMP/openmeter-chart.yaml"
+has 'name: openmeter-ca-certificates' "$TMP/openmeter-chart.yaml"
 has 'name: validatingpolicies.policies.kyverno.io' "$TMP/kyverno-chart.yaml"
 has 'name: mutatingpolicies.policies.kyverno.io' "$TMP/kyverno-chart.yaml"
 has 'kind: ClusterRoleBinding' "$TMP/clickhouse-chart.yaml"

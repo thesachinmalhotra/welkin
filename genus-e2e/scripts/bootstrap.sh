@@ -12,7 +12,7 @@ helm repo add cilium https://helm.cilium.io/ --force-update
 helm repo update
 api_server_ip="$(kubectl get node welkin-genus-e2e-control-plane -o jsonpath='{.status.addresses[?(@.type=="InternalIP")].address}')"
 test -n "$api_server_ip"
-helm upgrade --install cilium cilium/cilium --version 1.17.16 --namespace kube-system \
+helm upgrade --install cilium cilium/cilium --version 1.19.12 --namespace kube-system \
   --set ipam.mode=kubernetes --set kubeProxyReplacement=true \
   --set k8sServiceHost="$api_server_ip" --set k8sServicePort=6443 \
   --set hubble.enabled=true --set hubble.relay.enabled=true \

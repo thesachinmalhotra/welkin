@@ -92,7 +92,9 @@ A passing Genus E2E run is intended to prove the tested deployment and outage/re
 
 ### OpenMeter configuration
 
-The pinned OpenMeter version `1.0.0-beta.236` uses Viper with `AutomaticEnv()` and a dot/underscore environment key replacer. Environment overrides are supported even though the chart mounts `/etc/openmeter/config.yaml`.
+At the time of the original audit, pinned OpenMeter `1.0.0-beta.236` used Viper with `AutomaticEnv()` and a dot/underscore environment key replacer. Environment overrides are supported even though the chart mounts `/etc/openmeter/config.yaml`.
+
+The 2026-12-19 artifact refresh advances OpenMeter and the Collector to `1.0.0-beta.241`. That chart now installs custom CA roots through its native `prepare-ca-bundle` init container and mounts the resulting trust bundle into the application containers. Genus preflight renders this path explicitly. This is a clean-install target; existing persistent OpenMeter deployments must follow the upstream staged upgrade sequence documented in `genus-e2e-runtime-matrix.md`.
 
 This means no custom configuration controller is required:
 - `POSTGRES_URL` can override `postgres.url` using CNPG's generated `postgres-app/uri`.

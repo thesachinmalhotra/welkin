@@ -17,19 +17,19 @@ product: {
 	charts: {
 			// Chart versions are product inputs. Immutable OCI chart digests are
 			// pinned by native Kustomize patches in platform/release/.
-		fluxModuleVersion: "2.9.4-0"
-		fluxModuleDigest:  "sha256:3b6e8f5d47ae49eea0d90c2d29924837a7fc16560bf03547f57b3254eb9518a6"
-			openmeterVersion:  "1.0.0-beta.236"
+		fluxModuleVersion: "2.10.1-1"
+		fluxModuleDigest:  "sha256:6a43d7d8a34989ed930c9bba51cf431c4d32aeab4cbcc703bedc5e539d414438"
+			openmeterVersion:  "1.0.0-beta.241"
 		openmeterRepository: "oci://ghcr.io/openmeterio/helm-charts"
 		openmeterChartName: "openmeter"
-			collectorVersion:  "1.0.0-beta.236"
+			collectorVersion:  "1.0.0-beta.241"
 		collectorRepository: "oci://ghcr.io/openmeterio/helm-charts"
 		collectorChartName: "benthos-collector"
 		// Substrate (infra) plane — portable, cloud-agnostic.
 			strimziVersion: "0.45.2"
 		strimziRepository: "oci://quay.io/strimzi-helm"
 		strimziChartName: "strimzi-kafka-operator"
-			kyvernoVersion: "3.9.2"
+			kyvernoVersion: "3.10.0"
 		kyvernoRepository: "oci://ghcr.io/kyverno/charts"
 		kyvernoChartName: "kyverno"
 	}
@@ -231,7 +231,7 @@ collectorValues: {
 		// following upstream's documented manual configuration shape.
 		//
 		// SYNC POLICY: This config mirrors the pinned upstream preset
-			// `http-server` from benthos-collector chart v1.0.0-beta.236.
+				// `http-server` from benthos-collector chart v1.0.0-beta.241.
 		// Check upstream release notes on every chart version bump.
 		config: {
 			logger: {

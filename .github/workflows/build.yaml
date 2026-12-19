@@ -22,12 +22,12 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
       - name: Set up Timoni
-        uses: stefanprodan/timoni/actions/setup@49da4225bdee9bc35c9213d24985545603b87649 # v0.37.0
+        uses: stefanprodan/timoni/actions/setup@58f38054cc5276178b1426fabaf0b5e066c7c271 # v0.38.0
 
       - name: Install CUE
         run: |
-          curl -fsSL -o /tmp/cue.tgz https://github.com/cue-lang/cue/releases/download/v0.17.1/cue_v0.17.1_linux_amd64.tar.gz
-          echo "a39b0c97695069d95d276d99be0f5dbabb081d801bfdc9ba49b76efaf94e2369  /tmp/cue.tgz" | sha256sum -c -
+          curl -fsSL -o /tmp/cue.tgz https://github.com/cue-lang/cue/releases/download/v0.18.1/cue_v0.18.1_linux_amd64.tar.gz
+          echo "94ea726212617b7bcfaca76d93f4750828c5f4998e52f787d04f14ac159dde39  /tmp/cue.tgz" | sha256sum -c -
           tar -xzf /tmp/cue.tgz -C /tmp cue
           install -m 0755 /tmp/cue /usr/local/bin/cue
           cue version
@@ -42,8 +42,8 @@ jobs:
 
       - name: Install Helm 3
         run: |
-          curl -fsSL -o /tmp/helm.tgz https://get.helm.sh/helm-v3.21.4-linux-amd64.tar.gz
-          echo "61f88ab166748cb19604d7884cb100ae9ccb13804ddeb98e08af167eacbb6a14  /tmp/helm.tgz" | sha256sum -c -
+          curl -fsSL -o /tmp/helm.tgz https://get.helm.sh/helm-v3.22.2-linux-amd64.tar.gz
+          echo "ceb5ab7ba9f8e973a79c23fe68b5932dbf4f943cb2de0679aaf54e68794a9ffd  /tmp/helm.tgz" | sha256sum -c -
           tar -xzf /tmp/helm.tgz -C /tmp
           install -m 0755 /tmp/linux-amd64/helm /usr/local/bin/helm
           helm version --short
@@ -78,8 +78,8 @@ jobs:
           mkdir -p "$GOBIN"
           go install github.com/kyverno/chainsaw@v0.2.15
           echo "$GOBIN" >> "$GITHUB_PATH"
-          curl -fsSL -o /tmp/kyverno-cli.tgz https://github.com/kyverno/kyverno/releases/download/v1.19.2/kyverno-cli_v1.19.2_linux_x86_64.tar.gz
-          echo "357eaf1df8bc24ddd5a73979fadeaae6a032e8710f11af264229756e4956bf4a  /tmp/kyverno-cli.tgz" | sha256sum -c -
+          curl -fsSL -o /tmp/kyverno-cli.tgz https://github.com/kyverno/kyverno/releases/download/v1.20.0/kyverno-cli_v1.20.0_linux_x86_64.tar.gz
+          echo "06b8f3ca7b5626473be8fb4d343ad54ab84e317142766f72420e7d44b80942e2  /tmp/kyverno-cli.tgz" | sha256sum -c -
           tar -xzf /tmp/kyverno-cli.tgz -C /tmp kyverno
           sudo install -m 0755 /tmp/kyverno /usr/local/bin/kyverno
 

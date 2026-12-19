@@ -156,8 +156,8 @@ curl -fsSL -o /tmp/kubectl "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/lin
 curl -fsSL -o /tmp/kubectl.sha256 "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl.sha256"
 echo "$(cat /tmp/kubectl.sha256)  /tmp/kubectl" | sha256sum -c -
 install -m 0755 /tmp/kubectl /usr/local/bin/kubectl
-curl -fsSL -o /tmp/helm.tgz https://get.helm.sh/helm-v3.21.4-linux-amd64.tar.gz
-echo "61f88ab166748cb19604d7884cb100ae9ccb13804ddeb98e08af167eacbb6a14  /tmp/helm.tgz" | sha256sum -c -
+curl -fsSL -o /tmp/helm.tgz https://get.helm.sh/helm-v3.22.2-linux-amd64.tar.gz
+echo "ceb5ab7ba9f8e973a79c23fe68b5932dbf4f943cb2de0679aaf54e68794a9ffd  /tmp/helm.tgz" | sha256sum -c -
 tar -xzf /tmp/helm.tgz -C /tmp
 install -m 0755 /tmp/linux-amd64/helm /usr/local/bin/helm
 curl -fsSL -o /tmp/flux.tgz https://github.com/fluxcd/flux2/releases/download/v2.8.0/flux_2.8.0_linux_amd64.tar.gz
